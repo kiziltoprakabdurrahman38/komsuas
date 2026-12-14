@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../cover_image.dart';
 import '../layout.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'address_picker.dart';
 import 'directions.dart';
+import 'live_track.dart';
 import 'meal_map.dart';
 import 'wallet_sheet.dart';
 
@@ -92,7 +94,7 @@ class _MealDetailViewState extends State<MealDetailView> {
       initial: store.orderAddress ?? (store.browseAddress.fromGps ? null : store.browseAddress),
     );
     if (address == null || !mounted) return;
-    final (error, order) = store.reserve(meal, userAddress: address, count: _count);
+    final (error, order) = await store.reserve(meal, userAddress: address, count: _count);
     if (!mounted) return;
     if (error != null || order == null) {
       if (error != null && error.startsWith('INSUFFICIENT_WALLET:')) {
@@ -225,20 +227,20 @@ class _MealDetailViewState extends State<MealDetailView> {
   }
 
   Widget _visuals() {
-    final cover = coverById(meal.coverId);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
+        MealCoverVisual(
+          meal: meal,
           height: 140,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            gradient: LinearGradient(colors: [Color(cover.colors.first), Color(cover.colors.last)]),
+          borderRadius: 18,
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(meal.kindLabel, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+            ),
           ),
-          alignment: Alignment.bottomLeft,
-          padding: const EdgeInsets.all(16),
-          child: Text(meal.kindLabel, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
         ),
         const SizedBox(height: 12),
         Text(meal.description, style: const TextStyle(height: 1.4, color: ink)),
@@ -248,6 +250,8 @@ class _MealDetailViewState extends State<MealDetailView> {
         ],
         const SizedBox(height: 12),
         if (unlocked) ...[
+          LivePickupTrack(meal: meal, height: 220),
+          const SizedBox(height: 12),
           MealMap(lat: meal.lat, lng: meal.lng),
         ] else ...[
           Container(

@@ -18,6 +18,7 @@ class Meal {
     this.pickupWindow = '18:00 - 20:30',
     this.allergens = '',
     this.coverId = 'ev',
+    this.coverPath = '',
     this.ratingSum = 0,
     this.ratingCount = 0,
   });
@@ -38,8 +39,11 @@ class Meal {
   final String pickupWindow;
   final String allergens;
   final String coverId;
+  final String coverPath;
   double ratingSum;
   int ratingCount;
+
+  bool get hasCustomCover => coverPath.trim().isNotEmpty;
 
   String get kindLabel => categoryLabel(kind);
 
@@ -69,6 +73,7 @@ class Meal {
         'pickupWindow': pickupWindow,
         'allergens': allergens,
         'coverId': coverId,
+        'coverPath': coverPath,
         'ratingSum': ratingSum,
         'ratingCount': ratingCount,
       };
@@ -91,6 +96,7 @@ class Meal {
       pickupWindow: json['pickupWindow'] as String? ?? '18:00 - 20:30',
       allergens: json['allergens'] as String? ?? '',
       coverId: json['coverId'] as String? ?? 'ev',
+      coverPath: json['coverPath'] as String? ?? '',
       ratingSum: (json['ratingSum'] as num?)?.toDouble() ?? 0,
       ratingCount: (json['ratingCount'] as num?)?.toInt() ?? 0,
     );
@@ -306,4 +312,46 @@ MealCover coverById(String id) {
     if (cover.id == id) return cover;
   }
   return coverPresets.first;
+}
+
+class AppNotification {
+  AppNotification({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.createdAt,
+    this.kind = 'info',
+    this.read = false,
+    this.orderId,
+  });
+
+  final String id;
+  final String title;
+  final String body;
+  final String createdAt;
+  final String kind;
+  bool read;
+  final String? orderId;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'body': body,
+        'createdAt': createdAt,
+        'kind': kind,
+        'read': read,
+        'orderId': orderId,
+      };
+
+  factory AppNotification.fromJson(Map<String, dynamic> json) {
+    return AppNotification(
+      id: json['id'] as String,
+      title: json['title'] as String,
+      body: json['body'] as String,
+      createdAt: json['createdAt'] as String,
+      kind: json['kind'] as String? ?? 'info',
+      read: json['read'] as bool? ?? false,
+      orderId: json['orderId'] as String?,
+    );
+  }
 }

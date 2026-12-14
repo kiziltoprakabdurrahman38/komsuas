@@ -9,6 +9,7 @@ import '../theme.dart';
 import 'address_picker.dart';
 import 'meal_card.dart';
 import 'meal_detail.dart';
+import 'notification_banner.dart';
 
 enum _SortMode { nearest, cheapest, newest }
 
@@ -125,8 +126,20 @@ class _MarketViewState extends State<MarketView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('KomşuAş', style: brandTitle(context)),
-                const Text('Kapıdan Sıcak Ev Yemeği', style: TextStyle(color: inkSoft, fontSize: 13)),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('KomşuAş', style: brandTitle(context)),
+                          const Text('Kapıdan Sıcak Ev Yemeği', style: TextStyle(color: inkSoft, fontSize: 13)),
+                        ],
+                      ),
+                    ),
+                    NotificationBellButton(store: store),
+                  ],
+                ),
                 const SizedBox(height: 10),
                 Align(
                   alignment: Alignment.centerLeft,

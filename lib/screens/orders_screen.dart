@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../widgets/live_track.dart';
+import '../widgets/notification_banner.dart';
 
 class OrdersScreen extends StatelessWidget {
   const OrdersScreen({super.key, required this.store});
@@ -37,7 +39,7 @@ class OrdersScreen extends StatelessWidget {
       field.dispose();
       return;
     }
-    final matched = store.confirmDelivery(order, field.text);
+    final matched = await store.confirmDelivery(order, field.text);
     field.dispose();
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -59,25 +61,30 @@ class OrdersScreen extends StatelessWidget {
           builder: (context, setDialog) {
             return AlertDialog(
               title: const Text('Aşçıyı puanla'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+              content: SingleChildScrollView(
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      for (var i = 1; i <= 5; i++)
-                        IconButton(
-                          onPressed: () => setDialog(() => stars = i),
-                          icon: Icon(i <= stars ? Icons.star : Icons.star_border, color: const Color(0xFFF59E0B)),
-                        ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          for (var i = 1; i <= 5; i++)
+                            IconButton(
+                              onPressed: () => setDialog(() => stars = i),
+                              icon: Icon(i <= stars ? Icons.star : Icons.star_border, color: const Color(0xFFF59E0B)),
+                            ),
+                        ],
+                      ),
+                      TextField(
+                        controller: review,
+                        decoration: const InputDecoration(labelText: 'Kısa yorum (isteğe bağlı)'),
+                        maxLines: 2,
+                      ),
                     ],
                   ),
-                  TextField(
-                    controller: review,
-                    decoration: const InputDecoration(labelText: 'Kısa yorum (isteğe bağlı)'),
-                    maxLines: 2,
-                  ),
-                ],
+                ),
               ),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Sonra')),
@@ -119,7 +126,8 @@ class OrdersScreen extends StatelessWidget {
       },
     );
     if (ok != true || !context.mounted) return;
-    final error = store.cancelOrder(order);
+    final error = await store.cancelOrder(order);
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(error ?? 'Sipariş iptal edildi, kapora iade edildi.')),
     );
@@ -148,6 +156,7 @@ class OrdersScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
@@ -157,18 +166,25 @@ class OrdersScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
+                child: Row(
                   children: [
-                    Text('Siparişlerim', style: brandTitle(context)),
-                    const SizedBox(height: 4),
-                    Text(
-                      orders.isEmpty
-                          ? 'Henüz rezervasyon yok'
-                          : '${store.openOrderCount} açık · ${orders.length} toplam',
-                      style: const TextStyle(color: inkSoft),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Siparişlerim', style: brandTitle(context)),
+                          const SizedBox(height: 4),
+                          Text(
+                            orders.isEmpty
+                                ? 'Henüz rezervasyon yok'
+                                : '${store.openOrderCount} açık · ${orders.length} toplam',
+                            style: const TextStyle(color: inkSoft),
+                          ),
+                        ],
+                      ),
                     ),
+                    NotificationBellButton(store: store),
                   ],
                 ),
               ),
@@ -178,18 +194,20 @@ class OrdersScreen extends StatelessWidget {
                         child: Padding(
                           padding: EdgeInsets.all(24),
                           child: Text(
-                            'Yakınındaki bir yemeği rezerve et,\nHazırlanıyor → Teslime hazır → Kod ile teslim.',
+                            'Yakınındaki bir yemeği rezerve et.\nDurum ilerletme Mutfak panelinden yapılır.',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: inkSoft, height: 1.4),
                           ),
                         ),
                       )
                     : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                        padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + bottomInset),
                         itemCount: orders.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (context, index) {
                           final order = orders[index];
+                          final meal = store.mealById(order.mealId);
+                          final showTrack = meal != null && !order.cancelled && !order.delivered;
                           return Material(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(18),
@@ -244,21 +262,15 @@ class OrdersScreen extends StatelessWidget {
                                       ],
                                     ),
                                   ],
+                                  if (showTrack) ...[
+                                    const SizedBox(height: 10),
+                                    LivePickupTrack(meal: meal, height: 200),
+                                  ],
                                   const SizedBox(height: 8),
                                   Wrap(
                                     spacing: 8,
                                     runSpacing: 8,
                                     children: [
-                                      if (order.canAdvance)
-                                        OutlinedButton(
-                                          onPressed: () {
-                                            store.markReady(order);
-                                            ScaffoldMessenger.of(context).showSnackBar(
-                                              const SnackBar(content: Text('Durum: Teslime hazır')),
-                                            );
-                                          },
-                                          child: const Text('Teslime hazır işaretle'),
-                                        ),
                                       if (!order.cancelled && !order.delivered)
                                         OutlinedButton(
                                           onPressed: () => _verify(context, order),
@@ -276,7 +288,10 @@ class OrdersScreen extends StatelessWidget {
                                           child: const Text('Puanla'),
                                         ),
                                       if (order.rating != null)
-                                        Text('Senin puanın: ${order.rating}★', style: const TextStyle(color: brandDeep, fontWeight: FontWeight.w700)),
+                                        Text(
+                                          'Senin puanın: ${order.rating}★',
+                                          style: const TextStyle(color: brandDeep, fontWeight: FontWeight.w700),
+                                        ),
                                     ],
                                   ),
                                 ],

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'geo.dart';
 import 'location_service.dart';
 import 'models.dart';
+import 'notification_service.dart';
 import 'seed.dart';
 
 class AppStore extends ChangeNotifier {
@@ -19,15 +20,17 @@ class AppStore extends ChangeNotifier {
     required this.orderAddress,
     required this.useGpsBrowse,
     required this.favoriteIds,
+    required this.notifications,
   });
 
-  static const _key = 'komsuas_local_v4';
+  static const _key = 'komsuas_local_v5';
   static const depositRate = 0.30;
   static const radiusKm = 20.0;
   static const nearbyFallbackKm = 40.0;
 
   final List<Meal> meals;
   final List<LocalOrder> orders;
+  final List<AppNotification> notifications;
   final Set<String> favoriteIds;
   double wallet;
   String displayName;
@@ -35,12 +38,32 @@ class AppStore extends ChangeNotifier {
   UserAddress? orderAddress;
   bool useGpsBrowse;
 
+  String? latestBannerId;
+
   double get centerLat => browseAddress.lat;
   double get centerLng => browseAddress.lng;
 
+  int get unreadNotificationCount => notifications.where((item) => !item.read).length;
+
+  List<Meal> get cookListings => meals.where((meal) => meal.userAdded).toList();
+
+  List<LocalOrder> cookOrders({String status = 'all'}) {
+    final ids = cookListings.map((meal) => meal.id).toSet();
+    // Demo: own listings first; if none, surface all orders so Mutfak is usable.
+    final rows = orders.where((order) {
+      if (ids.isEmpty) return true;
+      return ids.contains(order.mealId) || order.chef == displayName;
+    }).toList();
+    if (status == 'all') return rows;
+    return rows.where((order) => order.status == status).toList();
+  }
+
   static Future<AppStore> open() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_key) ?? prefs.getString('komsuas_local_v3') ?? prefs.getString('komsuas_local_v2');
+    final raw = prefs.getString(_key) ??
+        prefs.getString('komsuas_local_v4') ??
+        prefs.getString('komsuas_local_v3') ??
+        prefs.getString('komsuas_local_v2');
     late final AppStore store;
     if (raw == null) {
       store = AppStore(
@@ -52,6 +75,7 @@ class AppStore extends ChangeNotifier {
         orderAddress: null,
         useGpsBrowse: true,
         favoriteIds: {},
+        notifications: [],
       );
     } else {
       final json = jsonDecode(raw) as Map<String, dynamic>;
@@ -74,6 +98,9 @@ class AppStore extends ChangeNotifier {
         favoriteIds: {
           for (final id in (json['favoriteIds'] as List<dynamic>? ?? const [])) id as String,
         },
+        notifications: (json['notifications'] as List<dynamic>? ?? const [])
+            .map((item) => AppNotification.fromJson(item as Map<String, dynamic>))
+            .toList(),
       );
     }
     await store.persist();
@@ -93,8 +120,55 @@ class AppStore extends ChangeNotifier {
         'orderAddress': orderAddress?.toJson(),
         'useGpsBrowse': useGpsBrowse,
         'favoriteIds': favoriteIds.toList(),
+        'notifications': notifications.map((item) => item.toJson()).toList(),
       }),
     );
+  }
+
+  Future<void> _pushNotice({
+    required String title,
+    required String body,
+    required String kind,
+    String? orderId,
+  }) async {
+    final note = AppNotification(
+      id: 'n${DateTime.now().millisecondsSinceEpoch}',
+      title: title,
+      body: body,
+      createdAt: DateTime.now().toIso8601String(),
+      kind: kind,
+      orderId: orderId,
+    );
+    notifications.insert(0, note);
+    if (notifications.length > 40) {
+      notifications.removeRange(40, notifications.length);
+    }
+    latestBannerId = note.id;
+    await NotificationService.show(title: title, body: body);
+  }
+
+  void clearBanner(String id) {
+    if (latestBannerId == id) latestBannerId = null;
+    notifyListeners();
+  }
+
+  void markNotificationRead(String id) {
+    for (final note in notifications) {
+      if (note.id == id) {
+        note.read = true;
+        break;
+      }
+    }
+    notifyListeners();
+    persist();
+  }
+
+  void markAllNotificationsRead() {
+    for (final note in notifications) {
+      note.read = true;
+    }
+    notifyListeners();
+    persist();
   }
 
   Future<bool> refreshGpsIfNeeded() async {
@@ -187,6 +261,13 @@ class AppStore extends ChangeNotifier {
     );
   }
 
+  Meal? mealById(String id) {
+    for (final meal in meals) {
+      if (meal.id == id) return meal;
+    }
+    return null;
+  }
+
   List<Meal> mealsWithin(double km, {String kind = 'all', String query = '', bool favoritesOnly = false}) {
     final q = query.trim().toLowerCase();
     final rows = meals.where((meal) {
@@ -216,6 +297,7 @@ class AppStore extends ChangeNotifier {
     required String pickupWindow,
     required String allergens,
     required String coverId,
+    String coverPath = '',
   }) {
     final clean = title.trim();
     if (clean.length < 3) return 'Yemek adı en az 3 karakter olmalı.';
@@ -243,6 +325,7 @@ class AppStore extends ChangeNotifier {
         pickupWindow: pickupWindow.trim(),
         allergens: allergens.trim(),
         coverId: coverId,
+        coverPath: coverPath,
       ),
     );
     notifyListeners();
@@ -250,11 +333,20 @@ class AppStore extends ChangeNotifier {
     return null;
   }
 
-  (String? error, LocalOrder? order) reserve(
+  String? updateListingPortions(Meal meal, int portions) {
+    if (!meal.userAdded) return 'Yalnızca kendi ilanlarını düzenleyebilirsin.';
+    if (portions < 0) return 'Porsiyon negatif olamaz.';
+    meal.portions = portions;
+    notifyListeners();
+    persist();
+    return null;
+  }
+
+  Future<(String? error, LocalOrder? order)> reserve(
     Meal meal, {
     required UserAddress userAddress,
     int count = 1,
-  }) {
+  }) async {
     if (count < 1) return ('En az 1 porsiyon seçmelisin.', null);
     if (meal.portions < count) return ('Yeterli porsiyon kalmadı.', null);
     if (userAddress.city.isEmpty || userAddress.district.isEmpty) {
@@ -284,20 +376,32 @@ class AppStore extends ChangeNotifier {
       userAddressLabel: userAddress.fullLabel,
     );
     orders.insert(0, order);
+    await _pushNotice(
+      title: 'Yeni sipariş',
+      body: '${order.mealTitle} · ${order.portions} porsiyon hazırlanıyor.',
+      kind: 'order_new',
+      orderId: order.id,
+    );
     notifyListeners();
     persist();
     return (null, order);
   }
 
-  String? markReady(LocalOrder order) {
+  Future<String?> markReady(LocalOrder order) async {
     if (!order.canAdvance) return 'Bu sipariş ilerletilemez.';
     order.status = 'ready';
+    await _pushNotice(
+      title: 'Teslime hazır',
+      body: '${order.mealTitle} gel-al için hazır. Kod: ${order.code}',
+      kind: 'order_ready',
+      orderId: order.id,
+    );
     notifyListeners();
     persist();
     return null;
   }
 
-  String? cancelOrder(LocalOrder order) {
+  Future<String?> cancelOrder(LocalOrder order) async {
     if (!order.canCancel) return 'Bu sipariş iptal edilemez.';
     for (final meal in meals) {
       if (meal.id == order.mealId) {
@@ -307,16 +411,28 @@ class AppStore extends ChangeNotifier {
     }
     wallet += order.deposit;
     order.status = 'cancelled';
+    await _pushNotice(
+      title: 'Sipariş iptal · kapora iadesi',
+      body: '${order.deposit.toStringAsFixed(0)} ₺ cüzdana iade edildi · ${order.mealTitle}',
+      kind: 'order_cancel',
+      orderId: order.id,
+    );
     notifyListeners();
     persist();
     return null;
   }
 
-  bool confirmDelivery(LocalOrder order, String entered) {
+  Future<bool> confirmDelivery(LocalOrder order, String entered) async {
     if (order.delivered) return true;
     if (order.cancelled) return false;
     if (entered.trim() != order.code) return false;
     order.status = 'delivered';
+    await _pushNotice(
+      title: 'Teslim tamam',
+      body: '${order.mealTitle} kod ile teslim edildi.',
+      kind: 'order_delivered',
+      orderId: order.id,
+    );
     notifyListeners();
     persist();
     return true;

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../cover_image.dart';
 import '../models.dart';
 import '../theme.dart';
 
@@ -21,7 +22,6 @@ class MealCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cover = coverById(meal.coverId);
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(22),
@@ -35,22 +35,7 @@ class MealCard extends StatelessWidget {
             children: [
               Stack(
                 children: [
-                  Container(
-                    height: 84,
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      gradient: LinearGradient(
-                        colors: [Color(cover.colors.first), Color(cover.colors.last)],
-                      ),
-                    ),
-                    alignment: Alignment.bottomLeft,
-                    padding: const EdgeInsets.all(10),
-                    child: Text(
-                      meal.kindLabel,
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12),
-                    ),
-                  ),
+                  MealCoverVisual(meal: meal, height: 84, borderRadius: 16),
                   if (onToggleFavorite != null)
                     Positioned(
                       top: 6,

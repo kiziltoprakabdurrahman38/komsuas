@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../store.dart';
 import '../theme.dart';
+import '../widgets/notification_banner.dart';
+import '../widgets/notifications_sheet.dart';
 import '../widgets/wallet_sheet.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -44,7 +46,12 @@ class ProfileScreen extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              Text('Profilim', style: brandTitle(context)),
+              Row(
+                children: [
+                  Expanded(child: Text('Profilim', style: brandTitle(context))),
+                  NotificationBellButton(store: store),
+                ],
+              ),
               const SizedBox(height: 16),
               Material(
                 color: Colors.white,
@@ -141,6 +148,20 @@ class ProfileScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                tileColor: Colors.white,
+                leading: const Icon(Icons.notifications_outlined, color: brandDeep),
+                title: const Text('Bildirim merkezi', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(
+                  store.unreadNotificationCount > 0
+                      ? '${store.unreadNotificationCount} okunmamış'
+                      : 'Sipariş ve iade bildirimleri',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showNotificationsSheet(context, store),
               ),
               const SizedBox(height: 16),
               const Text(

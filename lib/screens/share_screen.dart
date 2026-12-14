@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../categories.dart';
+import '../cover_image.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -23,8 +25,10 @@ class _ShareScreenState extends State<ShareScreen> {
   final _allergens = TextEditingController();
   String _kind = 'ana';
   String _coverId = 'ev';
+  String? _coverPath;
   String _pickupWindow = '18:00 - 20:30';
   UserAddress? _address;
+  bool _picking = false;
 
   static const _windows = <String>[
     '12:00 - 14:00',
@@ -62,6 +66,21 @@ class _ShareScreenState extends State<ShareScreen> {
     if (selected != null) setState(() => _address = selected);
   }
 
+  Future<void> _pickCover(ImageSource source) async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    final path = await pickAndPersistCover(source);
+    if (!mounted) return;
+    setState(() => _picking = false);
+    if (path == null) {
+      await showCoverPickError(context);
+      return;
+    }
+    setState(() => _coverPath = path);
+  }
+
+  void _clearPhoto() => setState(() => _coverPath = null);
+
   void _submit() {
     final address = _address;
     if (address == null) {
@@ -80,6 +99,7 @@ class _ShareScreenState extends State<ShareScreen> {
       pickupWindow: _pickupWindow,
       allergens: _allergens.text,
       coverId: _coverId,
+      coverPath: _coverPath ?? '',
     );
     if (error != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
@@ -91,10 +111,11 @@ class _ShareScreenState extends State<ShareScreen> {
     _allergens.clear();
     setState(() {
       _coverId = 'ev';
+      _coverPath = null;
       _pickupWindow = '18:00 - 20:30';
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('İlan cihazına kaydedildi.')),
+      const SnackBar(content: Text('İlan cihazına kaydedildi. Mutfak panelinden yönetebilirsin.')),
     );
   }
 
@@ -112,6 +133,41 @@ class _ShareScreenState extends State<ShareScreen> {
           const SizedBox(height: 16),
           const Text('Kapak görseli', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
+          CoverPreviewBox(coverId: _coverId, coverPath: _coverPath, height: 150),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: _picking ? null : () => _pickCover(ImageSource.gallery),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text("Galeriden seç"),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: _picking ? null : () => _pickCover(ImageSource.camera),
+                icon: const Icon(Icons.photo_camera_outlined),
+                label: const Text('Kamerayla çek'),
+              ),
+              if (_coverPath != null)
+                TextButton.icon(
+                  onPressed: _clearPhoto,
+                  icon: const Icon(Icons.hide_image_outlined),
+                  label: const Text('Fotoğrafı kaldır'),
+                ),
+            ],
+          ),
+          if (_picking)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: LinearProgressIndicator(color: brand),
+            ),
+          const SizedBox(height: 8),
+          const Text(
+            'Fotoğraf alınamazsa hazır kapak seti kullanılır.',
+            style: TextStyle(color: inkSoft, fontSize: 12),
+          ),
+          const SizedBox(height: 12),
           SizedBox(
             height: 72,
             child: ListView.separated(
@@ -120,9 +176,12 @@ class _ShareScreenState extends State<ShareScreen> {
               separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
                 final cover = coverPresets[index];
-                final selected = cover.id == _coverId;
+                final selected = cover.id == _coverId && (_coverPath == null || _coverPath!.isEmpty);
                 return InkWell(
-                  onTap: () => setState(() => _coverId = cover.id),
+                  onTap: () => setState(() {
+                    _coverId = cover.id;
+                    // Keep custom photo if present; preset is fallback metadata.
+                  }),
                   borderRadius: BorderRadius.circular(14),
                   child: Container(
                     width: 120,

@@ -12,6 +12,12 @@
 	<string>Yol tarifi, cihazınızın gerçek konumundan aşçının kapısına çizilsin diye konumunuza ihtiyaç duyar.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Yol tarifi, cihazınızın gerçek konumundan başlar.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Yemek ilanı için fotoğraf çekmek üzere kameraya erişim gerekir.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Yemek ilanı kapak görseli için galeriden fotoğraf seçilir.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Çekilen yemek fotoğrafı cihazına kaydedilebilir.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

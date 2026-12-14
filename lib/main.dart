@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'notification_service.dart';
 import 'screens/shell.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -10,6 +11,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = true;
   await TurkeyCatalog.load();
+  await NotificationService.init();
   runApp(const KomsuasApp());
 }
 

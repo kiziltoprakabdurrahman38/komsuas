@@ -4,6 +4,8 @@ import '../layout.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/market.dart';
+import '../widgets/notification_banner.dart';
+import 'cook_screen.dart';
 import 'orders_screen.dart';
 import 'profile_screen.dart';
 import 'share_screen.dart';
@@ -21,6 +23,15 @@ class _AppShellState extends State<AppShell> {
   int _index = 0;
   late final List<Widget> _pages;
 
+  static const _destinations = <({IconData icon, IconData selected, String label})>[
+    (icon: Icons.home_outlined, selected: Icons.home, label: 'Ana Sayfa'),
+    (icon: Icons.search, selected: Icons.search, label: 'Ara'),
+    (icon: Icons.add_circle_outline, selected: Icons.add_circle, label: 'Paylaş'),
+    (icon: Icons.soup_kitchen_outlined, selected: Icons.soup_kitchen, label: 'Mutfak'),
+    (icon: Icons.receipt_long_outlined, selected: Icons.receipt_long, label: 'Siparişlerim'),
+    (icon: Icons.person_outline, selected: Icons.person, label: 'Profilim'),
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -28,6 +39,7 @@ class _AppShellState extends State<AppShell> {
       MarketView(key: const ValueKey('home'), store: widget.store, autofocusSearch: false),
       MarketView(key: const ValueKey('search'), store: widget.store, autofocusSearch: true),
       ShareScreen(store: widget.store),
+      CookScreen(store: widget.store, onShareTap: () => setState(() => _index = 2)),
       OrdersScreen(store: widget.store),
       ProfileScreen(store: widget.store),
     ];
@@ -46,51 +58,62 @@ class _AppShellState extends State<AppShell> {
     return ListenableBuilder(
       listenable: widget.store,
       builder: (context, _) {
-        return Scaffold(
-          backgroundColor: sage,
-          body: Row(
-            children: [
-              if (!bottom)
-                NavigationRail(
-                  extended: railExtended(mode),
-                  backgroundColor: sage,
-                  selectedIndex: _index,
-                  onDestinationSelected: (value) => setState(() => _index = value),
-                  labelType: railExtended(mode) ? NavigationRailLabelType.none : NavigationRailLabelType.all,
-                  destinations: const [
-                    NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: Text('Ana Sayfa')),
-                    NavigationRailDestination(icon: Icon(Icons.search), label: Text('Ara')),
-                    NavigationRailDestination(icon: Icon(Icons.add_circle, color: brand), label: Text('Yemek Paylaş')),
-                    NavigationRailDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: Text('Siparişlerim')),
-                    NavigationRailDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: Text('Profilim')),
-                  ],
+        return NotificationHost(
+          store: widget.store,
+          child: Scaffold(
+            backgroundColor: sage,
+            body: Row(
+              children: [
+                if (!bottom)
+                  NavigationRail(
+                    extended: railExtended(mode),
+                    backgroundColor: sage,
+                    selectedIndex: _index,
+                    onDestinationSelected: (value) => setState(() => _index = value),
+                    labelType: railExtended(mode) ? NavigationRailLabelType.none : NavigationRailLabelType.all,
+                    destinations: [
+                      for (final item in _destinations)
+                        NavigationRailDestination(
+                          icon: Icon(item.icon),
+                          selectedIcon: Icon(item.selected, color: item.label == 'Paylaş' ? brand : null),
+                          label: Text(item.label),
+                        ),
+                    ],
+                  ),
+                Expanded(
+                  child: IndexedStack(
+                    index: _index,
+                    children: _pages,
+                  ),
                 ),
-              Expanded(
-                child: IndexedStack(
-                  index: _index,
-                  children: _pages,
-                ),
-              ),
-            ],
+              ],
+            ),
+            bottomNavigationBar: bottom
+                ? NavigationBar(
+                    backgroundColor: sage,
+                    selectedIndex: _index,
+                    onDestinationSelected: (value) => setState(() => _index = value),
+                    destinations: [
+                      for (final item in _destinations)
+                        NavigationDestination(
+                          icon: item.label == 'Paylaş'
+                              ? _ShareGlyph(selected: false)
+                              : Icon(item.icon),
+                          selectedIcon: item.label == 'Paylaş'
+                              ? const _ShareGlyph(selected: true)
+                              : Icon(item.selected),
+                          label: item.label == 'Ana Sayfa'
+                              ? 'Ana'
+                              : item.label == 'Siparişlerim'
+                                  ? 'Sipariş'
+                                  : item.label == 'Profilim'
+                                      ? 'Profil'
+                                      : item.label,
+                        ),
+                    ],
+                  )
+                : null,
           ),
-          bottomNavigationBar: bottom
-              ? NavigationBar(
-                  backgroundColor: sage,
-                  selectedIndex: _index,
-                  onDestinationSelected: (value) => setState(() => _index = value),
-                  destinations: const [
-                    NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Ana Sayfa'),
-                    NavigationDestination(icon: Icon(Icons.search), label: 'Ara'),
-                    NavigationDestination(
-                      icon: _ShareGlyph(selected: false),
-                      selectedIcon: _ShareGlyph(selected: true),
-                      label: 'Paylaş',
-                    ),
-                    NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Siparişlerim'),
-                    NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profilim'),
-                  ],
-                )
-              : null,
         );
       },
     );
