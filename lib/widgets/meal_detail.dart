@@ -14,7 +14,12 @@ import 'live_track.dart';
 import 'meal_map.dart';
 import 'wallet_sheet.dart';
 
-Future<void> showMealDetail(BuildContext context, AppStore store, Meal meal) async {
+Future<void> showMealDetail(
+  BuildContext context,
+  AppStore store,
+  Meal meal, {
+  VoidCallback? onManageKitchen,
+}) async {
   final size = MediaQuery.sizeOf(context);
   final mode = classifyScreen(size, MediaQuery.orientationOf(context));
   if (mode == ScreenMode.phonePortrait) {
@@ -34,7 +39,13 @@ Future<void> showMealDetail(BuildContext context, AppStore store, Meal meal) asy
             minChildSize: 0.55,
             maxChildSize: 0.96,
             builder: (context, scroll) {
-              return MealDetailView(store: store, meal: meal, scrollController: scroll, split: false);
+              return MealDetailView(
+                store: store,
+                meal: meal,
+                scrollController: scroll,
+                split: false,
+                onManageKitchen: onManageKitchen,
+              );
             },
           ),
         );
@@ -48,16 +59,25 @@ Future<void> showMealDetail(BuildContext context, AppStore store, Meal meal) asy
     context: context,
     builder: (context) {
       final box = MediaQuery.sizeOf(context);
-      return Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: wide ? 1040 : 680,
-            maxHeight: box.height * 0.9,
+      final inset = MediaQuery.viewInsetsOf(context).bottom;
+      return Padding(
+        padding: EdgeInsets.only(bottom: inset),
+        child: Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: wide ? 1040 : 680,
+              maxHeight: (box.height - inset) * 0.9,
+            ),
+            child: MealDetailView(
+              store: store,
+              meal: meal,
+              split: wide,
+              onManageKitchen: onManageKitchen,
+            ),
           ),
-          child: MealDetailView(store: store, meal: meal, split: wide),
         ),
       );
     },
@@ -71,12 +91,14 @@ class MealDetailView extends StatefulWidget {
     required this.meal,
     required this.split,
     this.scrollController,
+    this.onManageKitchen,
   });
 
   final AppStore store;
   final Meal meal;
   final bool split;
   final ScrollController? scrollController;
+  final VoidCallback? onManageKitchen;
 
   @override
   State<MealDetailView> createState() => _MealDetailViewState();
@@ -89,6 +111,7 @@ class _MealDetailViewState extends State<MealDetailView> {
   Meal get meal => widget.meal;
   AppStore get store => widget.store;
   bool get unlocked => store.hasUnlockedLocation(meal.id);
+  bool get ownListing => store.isOwnListing(meal);
 
   @override
   void dispose() {
@@ -111,6 +134,12 @@ class _MealDetailViewState extends State<MealDetailView> {
     );
     if (!mounted) return;
     if (error != null || order == null) {
+      if (error == 'OWN_LISTING') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Kendi ilanını rezerve edemezsin. Mutfak sekmesinden yönet.')),
+        );
+        return;
+      }
       if (error != null && error.startsWith('INSUFFICIENT_WALLET:')) {
         final needed = error.split(':').last;
         await showDialog<void>(
@@ -210,7 +239,7 @@ class _MealDetailViewState extends State<MealDetailView> {
     return SafeArea(
       child: ListView(
         controller: widget.scrollController,
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        padding: EdgeInsets.fromLTRB(20, 16, 20, 24 + MediaQuery.viewInsetsOf(context).bottom),
         children: [
           Row(
             children: [
@@ -233,6 +262,21 @@ class _MealDetailViewState extends State<MealDetailView> {
               IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
             ],
           ),
+          if (meal.pickupExpired) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEE2E2),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Text(
+                'Teslim süresi doldu — rezervasyon kapalı. Aşçı Mutfak’tan saati güncelleyebilir.',
+                style: TextStyle(color: Color(0xFF991B1B), fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           media,
         ],
@@ -302,8 +346,9 @@ class _MealDetailViewState extends State<MealDetailView> {
   Widget _facts(BuildContext context) {
     final deposit = meal.price * _count * AppStore.depositRate;
     final cash = meal.price * _count - deposit;
-    final maxCount = meal.portions.clamp(0, 12);
+    final maxCount = meal.portions.clamp(0, AppStore.maxPortionsPerOrder);
     final rating = meal.ratingAverage;
+    final canOrder = meal.isOrderable && !ownListing;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -326,14 +371,30 @@ class _MealDetailViewState extends State<MealDetailView> {
         Text(meal.publicPlaceLabel, style: const TextStyle(color: inkSoft)),
         Text('Gel-al: ${meal.pickupWindow}', style: const TextStyle(color: inkSoft, fontWeight: FontWeight.w700)),
         if (rating != null)
-          Text('★ ${rating.toStringAsFixed(1)} (${meal.ratingCount})', style: const TextStyle(color: brandDeep, fontWeight: FontWeight.w700)),
+          Text(
+            '★ ${rating.toStringAsFixed(1)} (${meal.ratingCount})',
+            style: const TextStyle(color: brandDeep, fontWeight: FontWeight.w700),
+          ),
         const SizedBox(height: 12),
         Text(
           '${meal.price.toStringAsFixed(0)} ₺ / porsiyon',
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: brandDeep),
         ),
         const SizedBox(height: 12),
-        if (meal.isLive) ...[
+        if (ownListing) ...[
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                widget.onManageKitchen?.call();
+              },
+              style: FilledButton.styleFrom(backgroundColor: brand, minimumSize: const Size.fromHeight(48)),
+              icon: const Icon(Icons.soup_kitchen_outlined),
+              label: const Text('Sizin İlanınız • Mutfakta Yönet'),
+            ),
+          ),
+        ] else if (canOrder) ...[
           const Text('Porsiyon', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           Row(
@@ -354,6 +415,13 @@ class _MealDetailViewState extends State<MealDetailView> {
               Text('${meal.portions} kaldı', style: const TextStyle(color: inkSoft)),
             ],
           ),
+          if (meal.portions > AppStore.maxPortionsPerOrder) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Tek siparişte en fazla ${AppStore.maxPortionsPerOrder} porsiyon',
+              style: const TextStyle(color: inkSoft, fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ],
           const SizedBox(height: 10),
           TextField(
             controller: _note,
@@ -366,33 +434,53 @@ class _MealDetailViewState extends State<MealDetailView> {
           const SizedBox(height: 10),
           Text('Kapora %30: ${deposit.toStringAsFixed(0)} ₺', style: const TextStyle(color: inkSoft)),
           Text('Kapıda ödeme: ${cash.toStringAsFixed(0)} ₺', style: const TextStyle(color: inkSoft)),
-          Text('Toplam: ${(meal.price * _count).toStringAsFixed(0)} ₺', style: const TextStyle(fontWeight: FontWeight.w700)),
-        ] else
-          const Text('İlan yayında değil veya porsiyon tükendi', style: TextStyle(color: inkSoft)),
-        const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: unlocked
-                ? () => openDirections(context, meal)
-                : () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Yol tarifi, kapora sonrası açılır.')),
-                    );
-                  },
-            icon: Icon(unlocked ? Icons.navigation_outlined : Icons.lock_outline),
-            label: Text(unlocked ? "Google Haritalar'da Yol Tarifi Al" : 'Yol tarifi (kapora sonrası)'),
+          Text(
+            'Toplam: ${(meal.price * _count).toStringAsFixed(0)} ₺',
+            style: const TextStyle(fontWeight: FontWeight.w700),
           ),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: meal.isLive ? _reserve : null,
-            style: FilledButton.styleFrom(backgroundColor: brand, minimumSize: const Size.fromHeight(48)),
-            child: Text(_count > 1 ? '$_count Porsiyon Rezerve Et' : 'Şimdi Rezerve Et'),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: unlocked
+                  ? () => openDirections(context, meal)
+                  : () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Yol tarifi, kapora sonrası açılır.')),
+                      );
+                    },
+              icon: Icon(unlocked ? Icons.navigation_outlined : Icons.lock_outline),
+              label: Text(unlocked ? "Google Haritalar'da Yol Tarifi Al" : 'Yol tarifi (kapora sonrası)'),
+            ),
           ),
-        ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _reserve,
+              style: FilledButton.styleFrom(backgroundColor: brand, minimumSize: const Size.fromHeight(48)),
+              child: Text(_count > 1 ? '$_count Porsiyon Rezerve Et' : 'Şimdi Rezerve Et'),
+            ),
+          ),
+        ] else ...[
+          Text(
+            meal.pickupExpired
+                ? 'Teslim süresi doldu — rezervasyon kapalı'
+                : meal.portions <= 0
+                    ? 'Porsiyon tükendi'
+                    : 'İlan yayında değil',
+            style: const TextStyle(color: inkSoft, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: unlocked ? () => openDirections(context, meal) : null,
+              icon: Icon(unlocked ? Icons.navigation_outlined : Icons.lock_outline),
+              label: Text(unlocked ? "Google Haritalar'da Yol Tarifi Al" : 'Yol tarifi (kapora sonrası)'),
+            ),
+          ),
+        ],
       ],
     );
   }

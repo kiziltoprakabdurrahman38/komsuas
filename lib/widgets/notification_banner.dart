@@ -6,10 +6,16 @@ import '../theme.dart';
 import 'notifications_sheet.dart';
 
 class NotificationHost extends StatelessWidget {
-  const NotificationHost({super.key, required this.store, required this.child});
+  const NotificationHost({
+    super.key,
+    required this.store,
+    required this.child,
+    this.onBannerTap,
+  });
 
   final AppStore store;
   final Widget child;
+  final void Function(AppNotification note)? onBannerTap;
 
   @override
   Widget build(BuildContext context) {
@@ -41,9 +47,14 @@ class NotificationHost extends StatelessWidget {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(16),
                     onTap: () {
-                      store.markNotificationRead(banner!.id);
-                      store.clearBanner(banner.id);
-                      showNotificationsSheet(context, store);
+                      final note = banner!;
+                      store.markNotificationRead(note.id);
+                      store.clearBanner(note.id);
+                      if (onBannerTap != null) {
+                        onBannerTap!(note);
+                      } else {
+                        showNotificationsSheet(context, store);
+                      }
                     },
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
@@ -98,7 +109,11 @@ class NotificationBellButton extends StatelessWidget {
         final unread = store.unreadNotificationCount;
         return IconButton(
           tooltip: 'Bildirimler',
-          onPressed: () => showNotificationsSheet(context, store),
+          onPressed: () => showNotificationsSheet(
+            context,
+            store,
+            onOpenNotification: store.notificationNavigator,
+          ),
           icon: Badge(
             isLabelVisible: unread > 0,
             label: Text('$unread'),

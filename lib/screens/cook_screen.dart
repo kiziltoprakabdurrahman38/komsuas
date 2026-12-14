@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
+import '../cover_image.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
-import '../cover_image.dart';
 import '../widgets/diet_tags.dart';
 import '../widgets/notification_banner.dart';
 import '../widgets/order_messages.dart';
+import '../widgets/reason_sheet.dart';
 
 class CookScreen extends StatefulWidget {
   const CookScreen({super.key, required this.store, this.onShareTap});
@@ -26,12 +28,23 @@ class _CookScreenState extends State<CookScreen> with SingleTickerProviderStateM
   void initState() {
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
+    widget.store.addListener(_onFocus);
   }
 
   @override
   void dispose() {
+    widget.store.removeListener(_onFocus);
     _tabs.dispose();
     super.dispose();
+  }
+
+  void _onFocus() {
+    final focus = widget.store.focusOrderId;
+    if (focus == null) return;
+    final cookIds = widget.store.cookOrders().map((o) => o.id).toSet();
+    if (cookIds.contains(focus) && _tabs.index != 1) {
+      _tabs.animateTo(1);
+    }
   }
 
   @override
@@ -103,42 +116,220 @@ class _ListingsPane extends StatelessWidget {
   final double bottomInset;
   final VoidCallback? onShareTap;
 
-  Future<void> _editPortions(BuildContext context, Meal meal) async {
-    final field = TextEditingController(text: '${meal.portions}');
+  static const _windows = <String>[
+    '12:00 - 14:00',
+    '14:00 - 16:00',
+    '16:00 - 18:00',
+    '18:00 - 20:30',
+    '18:30 - 21:00',
+    '19:00 - 21:00',
+  ];
+
+  Future<void> _editFull(BuildContext context, Meal meal) async {
+    final title = TextEditingController(text: meal.title);
+    final description = TextEditingController(text: meal.description);
+    final price = TextEditingController(text: meal.price.toStringAsFixed(0));
+    final portions = TextEditingController(text: '${meal.portions}');
+    final allergens = TextEditingController(text: meal.allergens);
+    var window = meal.pickupWindow;
+    if (!_windows.contains(window)) window = _windows.first;
+    var coverId = meal.coverId;
+    var coverPath = meal.coverPath;
+    final tags = {...meal.tags};
+    var picking = false;
+
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) {
-        return AlertDialog(
-          title: Text('${meal.title} stoğu'),
-          content: Padding(
-            padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-            child: TextField(
-              controller: field,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Kalan porsiyon'),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet')),
-          ],
+        return StatefulBuilder(
+          builder: (context, setDialog) {
+            return AlertDialog(
+              title: const Text('İlanı düzenle'),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextField(controller: title, decoration: const InputDecoration(labelText: 'Yemek adı')),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: description,
+                          maxLines: 3,
+                          decoration: const InputDecoration(labelText: 'Açıklama'),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: price,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(labelText: 'Fiyat (₺)'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: portions,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(labelText: 'Porsiyon'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        DropdownButtonFormField<String>(
+                          initialValue: window,
+                          decoration: const InputDecoration(labelText: 'Gel-al saat aralığı'),
+                          items: [
+                            for (final item in _windows) DropdownMenuItem(value: item, child: Text(item)),
+                          ],
+                          onChanged: (value) => setDialog(() => window = value ?? window),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(controller: allergens, decoration: const InputDecoration(labelText: 'Alerjen notu')),
+                        const SizedBox(height: 8),
+                        DietTagPicker(
+                          selected: tags,
+                          onChanged: (value) => setDialog(() {
+                            tags
+                              ..clear()
+                              ..addAll(value);
+                          }),
+                        ),
+                        const SizedBox(height: 10),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text('Kapak', style: Theme.of(context).textTheme.labelLarge),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final cover in coverPresets)
+                              ChoiceChip(
+                                label: Text(cover.label),
+                                selected: coverId == cover.id && coverPath.isEmpty,
+                                onSelected: (_) => setDialog(() {
+                                  coverId = cover.id;
+                                  coverPath = '';
+                                }),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: picking
+                                  ? null
+                                  : () async {
+                                      setDialog(() => picking = true);
+                                      final path = await pickAndPersistCover(ImageSource.gallery);
+                                      setDialog(() => picking = false);
+                                      if (path != null) {
+                                        setDialog(() {
+                                          coverPath = path;
+                                        });
+                                      }
+                                    },
+                              icon: const Icon(Icons.photo_library_outlined),
+                              label: const Text('Galeriden'),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              onPressed: picking
+                                  ? null
+                                  : () async {
+                                      setDialog(() => picking = true);
+                                      final path = await pickAndPersistCover(ImageSource.camera);
+                                      setDialog(() => picking = false);
+                                      if (path != null) {
+                                        setDialog(() {
+                                          coverPath = path;
+                                        });
+                                      }
+                                    },
+                              icon: const Icon(Icons.photo_camera_outlined),
+                              label: const Text('Kamera'),
+                            ),
+                          ],
+                        ),
+                        if (coverPath.isNotEmpty)
+                          TextButton(
+                            onPressed: () => setDialog(() => coverPath = ''),
+                            child: const Text('Özel fotoğrafı kaldır'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
+                FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet')),
+              ],
+            );
+          },
         );
       },
     );
+
     if (ok == true) {
-      final error = store.updateListingPortions(meal, int.tryParse(field.text) ?? meal.portions);
+      final error = store.updateListing(
+        meal,
+        title: title.text,
+        description: description.text,
+        price: double.tryParse(price.text.replaceAll(',', '.')) ?? 0,
+        portions: int.tryParse(portions.text) ?? meal.portions,
+        pickupWindow: window,
+        allergens: allergens.text,
+        coverId: coverId,
+        coverPath: coverPath,
+        tags: tags.toList(),
+      );
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error ?? 'Stok güncellendi.')),
+          SnackBar(content: Text(error ?? 'İlan güncellendi.')),
         );
       }
     }
-    field.dispose();
+    title.dispose();
+    description.dispose();
+    price.dispose();
+    portions.dispose();
+    allergens.dispose();
+  }
+
+  Future<void> _delete(BuildContext context, Meal meal) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('İlanı sil'),
+        content: Text('${meal.title} kalıcı olarak silinecek. Emin misin?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sil')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final error = store.deleteListing(meal);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error ?? 'İlan silindi.')),
+      );
+    }
   }
 
   Future<void> _reactivate(BuildContext context, Meal meal) async {
     final portions = TextEditingController(text: meal.portions > 0 ? '${meal.portions}' : '4');
     var window = meal.pickupWindow;
+    if (!_windows.contains(window)) window = _windows.first;
     final tags = {...meal.tags};
     final allergens = TextEditingController(text: meal.allergens);
     final ok = await showDialog<bool>(
@@ -147,7 +338,7 @@ class _ListingsPane extends StatelessWidget {
         return StatefulBuilder(
           builder: (context, setDialog) {
             return AlertDialog(
-              title: const Text('Tekrar yayına al / düzenle'),
+              title: const Text('Tekrar yayına al'),
               content: SingleChildScrollView(
                 child: Padding(
                   padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -163,13 +354,8 @@ class _ListingsPane extends StatelessWidget {
                       DropdownButtonFormField<String>(
                         initialValue: window,
                         decoration: const InputDecoration(labelText: 'Gel-al saat aralığı'),
-                        items: const [
-                          DropdownMenuItem(value: '12:00 - 14:00', child: Text('12:00 - 14:00')),
-                          DropdownMenuItem(value: '14:00 - 16:00', child: Text('14:00 - 16:00')),
-                          DropdownMenuItem(value: '16:00 - 18:00', child: Text('16:00 - 18:00')),
-                          DropdownMenuItem(value: '18:00 - 20:30', child: Text('18:00 - 20:30')),
-                          DropdownMenuItem(value: '18:30 - 21:00', child: Text('18:30 - 21:00')),
-                          DropdownMenuItem(value: '19:00 - 21:00', child: Text('19:00 - 21:00')),
+                        items: [
+                          for (final item in _windows) DropdownMenuItem(value: item, child: Text(item)),
                         ],
                         onChanged: (value) => setDialog(() => window = value ?? window),
                       ),
@@ -247,6 +433,7 @@ class _ListingsPane extends StatelessWidget {
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
         final meal = listings[index];
+        final expired = meal.pickupExpired;
         return Material(
           color: Colors.white,
           borderRadius: BorderRadius.circular(18),
@@ -266,7 +453,7 @@ class _ListingsPane extends StatelessWidget {
                     children: [
                       Text(meal.title, style: const TextStyle(fontWeight: FontWeight.w800)),
                       Text(
-                        '${meal.publicPlaceLabel} · ${meal.pickupWindow}${meal.paused || meal.portions <= 0 ? ' · Yayında değil' : ''}',
+                        '${meal.publicPlaceLabel} · ${meal.pickupWindow}${meal.paused || meal.portions <= 0 ? ' · Yayında değil' : ''}${expired ? ' · Süre doldu' : ''}',
                         style: const TextStyle(color: inkSoft, fontSize: 12),
                       ),
                       DietTagWrap(tags: meal.tags, allergens: meal.allergens, compact: true),
@@ -281,10 +468,10 @@ class _ListingsPane extends StatelessWidget {
                         runSpacing: 8,
                         children: [
                           OutlinedButton(
-                            onPressed: () => _editPortions(context, meal),
-                            child: const Text('Stok düzenle'),
+                            onPressed: () => _editFull(context, meal),
+                            child: const Text('Düzenle'),
                           ),
-                          if (meal.isLive)
+                          if (meal.isLive && !expired)
                             TextButton(
                               onPressed: () {
                                 store.setListingPaused(meal, true);
@@ -294,12 +481,16 @@ class _ListingsPane extends StatelessWidget {
                               },
                               child: const Text('Duraklat'),
                             ),
-                          if (!meal.isLive)
+                          if (!meal.isLive || expired)
                             FilledButton(
                               onPressed: () => _reactivate(context, meal),
                               style: FilledButton.styleFrom(backgroundColor: brand),
-                              child: const Text('Tekrar yayına al'),
+                              child: Text(expired ? 'Saati güncelle / yayına al' : 'Tekrar yayına al'),
                             ),
+                          TextButton(
+                            onPressed: () => _delete(context, meal),
+                            child: const Text('Sil', style: TextStyle(color: Color(0xFF991B1B))),
+                          ),
                         ],
                       ),
                     ],
@@ -326,6 +517,37 @@ class _OrdersPane extends StatefulWidget {
 
 class _OrdersPaneState extends State<_OrdersPane> {
   String _filter = 'preparing';
+  final _keys = <String, GlobalKey>{};
+
+  @override
+  void initState() {
+    super.initState();
+    widget.store.addListener(_scrollToFocus);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToFocus());
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_scrollToFocus);
+    super.dispose();
+  }
+
+  void _scrollToFocus() {
+    final id = widget.store.focusOrderId;
+    if (id == null) return;
+    final key = _keys[id];
+    final ctx = key?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 350),
+        alignment: 0.15,
+      );
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        if (mounted) widget.store.clearFocusOrder();
+      });
+    }
+  }
 
   Color _chipBg(LocalOrder order) {
     if (order.cancelled) return const Color(0xFFFEE2E2);
@@ -350,11 +572,22 @@ class _OrdersPaneState extends State<_OrdersPane> {
           title: const Text('Teslim kodunu doğrula'),
           content: Padding(
             padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-            child: TextField(
-              controller: field,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              decoration: const InputDecoration(labelText: '6 haneli kod'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Kapıda tahsil: ${order.cashDue.toStringAsFixed(0)} ₺ (%70)',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: field,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  decoration: const InputDecoration(labelText: '6 haneli kod'),
+                ),
+              ],
             ),
           ),
           actions: [
@@ -372,7 +605,29 @@ class _OrdersPaneState extends State<_OrdersPane> {
     field.dispose();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(matched ? 'Teslim edildi.' : 'Kod eşleşmedi.')),
+      SnackBar(
+        content: Text(
+          matched
+              ? 'Teslim edildi. Kapıda ${order.cashDue.toStringAsFixed(0)} ₺ tahsil kaydedildi.'
+              : 'Kod eşleşmedi.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _reject(LocalOrder order) async {
+    final reason = await showReasonPicker(
+      context,
+      title: 'Siparişi reddet',
+      subtitle: '${order.deposit.toStringAsFixed(0)} ₺ kapora müşteri cüzdanına iade edilir.',
+      reasons: cookRejectReasons,
+      confirmLabel: 'Reddet',
+    );
+    if (reason == null || !mounted) return;
+    final error = await widget.store.cancelOrder(order, reason: reason, byCook: true);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(error ?? 'Sipariş reddedildi, kapora iade edildi.')),
     );
   }
 
@@ -387,6 +642,7 @@ class _OrdersPaneState extends State<_OrdersPane> {
       ('all', 'Tümü'),
     ];
     final rows = store.cookOrders(status: _filter);
+    final focusId = store.focusOrderId;
 
     return Column(
       children: [
@@ -426,8 +682,11 @@ class _OrdersPaneState extends State<_OrdersPane> {
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final order = rows[index];
+                    final key = _keys.putIfAbsent(order.id, GlobalKey.new);
+                    final highlighted = focusId == order.id;
                     return Material(
-                      color: Colors.white,
+                      key: key,
+                      color: highlighted ? const Color(0xFFD1FAE5) : Colors.white,
                       borderRadius: BorderRadius.circular(18),
                       child: Padding(
                         padding: const EdgeInsets.all(14),
@@ -452,11 +711,22 @@ class _OrdersPaneState extends State<_OrdersPane> {
                                 ),
                               ],
                             ),
-                            Text('${order.portions} porsiyon · Kapora ${order.deposit.toStringAsFixed(0)} ₺', style: const TextStyle(color: inkSoft)),
+                            Text(
+                              '${order.portions} porsiyon · Kapora ${order.deposit.toStringAsFixed(0)} ₺ · Kapıda ${order.cashDue.toStringAsFixed(0)} ₺',
+                              style: const TextStyle(color: inkSoft),
+                            ),
                             if (order.userAddressLabel.isNotEmpty)
                               Text(order.userAddressLabel, style: const TextStyle(color: inkSoft, fontSize: 12)),
                             if (order.note.isNotEmpty)
-                              Text('Sipariş notu: ${order.note}', style: const TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.w700)),
+                              Text(
+                                'Sipariş notu: ${order.note}',
+                                style: const TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.w700),
+                              ),
+                            if (order.cancelled && order.cancelReason.isNotEmpty)
+                              Text(
+                                'Sebep: ${order.cancelReason}',
+                                style: const TextStyle(color: Color(0xFF991B1B), fontWeight: FontWeight.w700),
+                              ),
                             if (!order.cancelled) ...[
                               const SizedBox(height: 6),
                               Row(
@@ -509,32 +779,10 @@ class _OrdersPaneState extends State<_OrdersPane> {
                                     onPressed: () => _verify(order),
                                     child: const Text('Kod ile teslim'),
                                   ),
-                                if (order.canCancel)
+                                if (order.canRejectByCook)
                                   TextButton(
-                                    onPressed: () async {
-                                      final ok = await showDialog<bool>(
-                                        context: context,
-                                        builder: (context) => AlertDialog(
-                                          title: const Text('Siparişi iptal et'),
-                                          content: Text(
-                                            '${order.deposit.toStringAsFixed(0)} ₺ kapora müşteri cüzdanına iade edilir.',
-                                          ),
-                                          actions: [
-                                            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
-                                            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('İptal')),
-                                          ],
-                                        ),
-                                      );
-                                      if (ok == true) {
-                                        final error = await store.cancelOrder(order);
-                                        if (context.mounted) {
-                                          ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(content: Text(error ?? 'İptal ve iade tamam.')),
-                                          );
-                                        }
-                                      }
-                                    },
-                                    child: const Text('İptal'),
+                                    onPressed: () => _reject(order),
+                                    child: const Text('Reddet'),
                                   ),
                               ],
                             ),
@@ -557,13 +805,50 @@ class _EarningsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
       children: [
-        Expanded(child: _EarnCard(label: 'Toplam kazanç', value: '${earnings.earned.toStringAsFixed(0)} ₺')),
-        const SizedBox(width: 8),
-        Expanded(child: _EarnCard(label: 'Bekleyen kapora', value: '${earnings.pendingDeposit.toStringAsFixed(0)} ₺')),
-        const SizedBox(width: 8),
-        Expanded(child: _EarnCard(label: 'Kapıda tahsil', value: '${earnings.cashAtDoor.toStringAsFixed(0)} ₺')),
+        Row(
+          children: [
+            Expanded(
+              child: _EarnCard(
+                label: 'Toplam kazanç',
+                value: '${earnings.earned.toStringAsFixed(0)} ₺',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _EarnCard(
+                label: 'Kapora (%30)',
+                value: '${earnings.depositCollected.toStringAsFixed(0)} ₺',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _EarnCard(
+                label: 'Kapıda (%70)',
+                value: '${earnings.cashCollected.toStringAsFixed(0)} ₺',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: _EarnCard(
+                label: 'Bekleyen kapora',
+                value: '${earnings.pendingDeposit.toStringAsFixed(0)} ₺',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _EarnCard(
+                label: 'Kapıda bekleyen',
+                value: '${earnings.cashAtDoor.toStringAsFixed(0)} ₺',
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }

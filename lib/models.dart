@@ -7,6 +7,25 @@ const dietTagOptions = <String>[
   'Kuruyemiş İçerir',
 ];
 
+const dietFilterOptions = <String>[
+  'Vejetaryen',
+  'Glutensiz',
+  'Acılı',
+  'Kuruyemiş İçermez',
+];
+
+const customerCancelReasons = <String>[
+  'Planım değişti',
+  'Yanlış porsiyon/konum',
+  'Saate yetişemeyeceğim',
+];
+
+const cookRejectReasons = <String>[
+  'Malzeme tükendi',
+  'Mutfak kapalı / acil durum',
+  'Saate yetişmeyecek',
+];
+
 const customerQuickMessages = <String>[
   "Yola çıktım, 10 dk'ya kapıdayım",
   'Kapının önündeyim',
@@ -16,6 +35,23 @@ const cookQuickMessages = <String>[
   'Yemeğiniz hazır, teslim alabilirsiniz',
   'Biraz gecikebilir, 10 dk içinde hazır',
 ];
+
+/// "18:00 - 20:30" → bitiş dakikası (bugün). Parse edilemezse null.
+int? pickupWindowEndMinutes(String window) {
+  final match = RegExp(r'(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})').firstMatch(window.trim());
+  if (match == null) return null;
+  final hour = int.tryParse(match.group(3)!);
+  final minute = int.tryParse(match.group(4)!);
+  if (hour == null || minute == null || hour > 23 || minute > 59) return null;
+  return hour * 60 + minute;
+}
+
+bool pickupWindowExpired(String window, [DateTime? now]) {
+  final endMinutes = pickupWindowEndMinutes(window);
+  if (endMinutes == null) return false;
+  final n = now ?? DateTime.now();
+  return n.hour * 60 + n.minute > endMinutes;
+}
 
 class Meal {
   Meal({
@@ -43,21 +79,21 @@ class Meal {
   }) : tags = tags ?? <String>[];
 
   final String id;
-  final String title;
+  String title;
   final String chef;
-  final double price;
+  double price;
   int portions;
   final double lat;
   final double lng;
   final String city;
   final String district;
   final String neighborhood;
-  final String description;
+  String description;
   final String kind;
   final bool userAdded;
   String pickupWindow;
   String allergens;
-  final String coverId;
+  String coverId;
   String coverPath;
   double ratingSum;
   int ratingCount;
@@ -66,6 +102,8 @@ class Meal {
 
   bool get hasCustomCover => coverPath.trim().isNotEmpty;
   bool get isLive => !paused && portions > 0;
+  bool get pickupExpired => pickupWindowExpired(pickupWindow);
+  bool get isOrderable => isLive && !pickupExpired;
 
   String get kindLabel => categoryLabel(kind);
 
@@ -270,6 +308,7 @@ class LocalOrder {
     this.rating,
     this.review = '',
     this.note = '',
+    this.cancelReason = '',
     List<OrderMessage>? messages,
   }) : messages = messages ?? <OrderMessage>[];
 
@@ -288,11 +327,16 @@ class LocalOrder {
   int? rating;
   String review;
   final String note;
+  String cancelReason;
   final List<OrderMessage> messages;
 
   bool get delivered => status == 'delivered';
   bool get cancelled => status == 'cancelled';
-  bool get canCancel => status == 'preparing' || status == 'ready' || status == 'reserved';
+  /// Müşteri: yalnızca hazırlanıyor (pending/preparing).
+  bool get canCancelByCustomer => status == 'preparing' || status == 'reserved';
+  /// Aşçı: teslim öncesi red.
+  bool get canRejectByCook => status == 'preparing' || status == 'reserved' || status == 'ready';
+  bool get canCancel => canCancelByCustomer || canRejectByCook;
   bool get canAdvance => status == 'preparing' || status == 'reserved';
   bool get awaitingPickup => status == 'ready';
   bool get canRate => delivered && rating == null;
@@ -329,6 +373,7 @@ class LocalOrder {
         'rating': rating,
         'review': review,
         'note': note,
+        'cancelReason': cancelReason,
         'messages': messages.map((item) => item.toJson()).toList(),
       };
 
@@ -351,10 +396,50 @@ class LocalOrder {
       rating: (json['rating'] as num?)?.toInt(),
       review: json['review'] as String? ?? '',
       note: json['note'] as String? ?? '',
+      cancelReason: json['cancelReason'] as String? ?? '',
       messages: [
         for (final item in (json['messages'] as List<dynamic>? ?? const []))
           OrderMessage.fromJson(item as Map<String, dynamic>),
       ],
+    );
+  }
+}
+
+class WalletEntry {
+  WalletEntry({
+    required this.id,
+    required this.amount,
+    required this.kind,
+    required this.label,
+    required this.createdAt,
+    this.orderId,
+  });
+
+  final String id;
+  final double amount;
+  /// topup | deposit | refund | cash
+  final String kind;
+  final String label;
+  final String createdAt;
+  final String? orderId;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'amount': amount,
+        'kind': kind,
+        'label': label,
+        'createdAt': createdAt,
+        'orderId': orderId,
+      };
+
+  factory WalletEntry.fromJson(Map<String, dynamic> json) {
+    return WalletEntry(
+      id: json['id'] as String,
+      amount: (json['amount'] as num).toDouble(),
+      kind: json['kind'] as String? ?? 'topup',
+      label: json['label'] as String? ?? '',
+      createdAt: json['createdAt'] as String? ?? DateTime.now().toIso8601String(),
+      orderId: json['orderId'] as String?,
     );
   }
 }

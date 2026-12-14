@@ -4,7 +4,11 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 
-Future<void> showNotificationsSheet(BuildContext context, AppStore store) async {
+Future<void> showNotificationsSheet(
+  BuildContext context,
+  AppStore store, {
+  void Function(AppNotification note)? onOpenNotification,
+}) async {
   store.markAllNotificationsRead();
   await showModalBottomSheet<void>(
     context: context,
@@ -67,7 +71,16 @@ Future<void> showNotificationsSheet(BuildContext context, AppStore store) async 
                                 separatorBuilder: (_, _) => const SizedBox(height: 8),
                                 itemBuilder: (context, index) {
                                   final note = notes[index];
-                                  return _NoteTile(note: note);
+                                  return _NoteTile(
+                                    note: note,
+                                    onTap: note.orderId == null
+                                        ? null
+                                        : () {
+                                            Navigator.pop(context);
+                                            final open = onOpenNotification ?? store.notificationNavigator;
+                                            open?.call(note);
+                                          },
+                                  );
                                 },
                               ),
                       ),
@@ -84,9 +97,10 @@ Future<void> showNotificationsSheet(BuildContext context, AppStore store) async 
 }
 
 class _NoteTile extends StatelessWidget {
-  const _NoteTile({required this.note});
+  const _NoteTile({required this.note, this.onTap});
 
   final AppNotification note;
+  final VoidCallback? onTap;
 
   IconData get _icon {
     switch (note.kind) {
@@ -95,9 +109,12 @@ class _NoteTile extends StatelessWidget {
       case 'order_ready':
         return Icons.soup_kitchen_outlined;
       case 'order_cancel':
+      case 'order_reject':
         return Icons.undo_rounded;
       case 'order_delivered':
         return Icons.check_circle_outline;
+      case 'order_message':
+        return Icons.chat_bubble_outline;
       default:
         return Icons.notifications_none;
     }
@@ -116,6 +133,7 @@ class _NoteTile extends StatelessWidget {
       color: sage,
       borderRadius: BorderRadius.circular(16),
       child: ListTile(
+        onTap: onTap,
         leading: CircleAvatar(
           backgroundColor: brand.withValues(alpha: 0.12),
           child: Icon(_icon, color: brandDeep),
@@ -123,6 +141,7 @@ class _NoteTile extends StatelessWidget {
         title: Text(note.title, style: const TextStyle(fontWeight: FontWeight.w800)),
         subtitle: Text('${note.body}\n${_when(note.createdAt)}'),
         isThreeLine: true,
+        trailing: onTap == null ? null : const Icon(Icons.chevron_right),
       ),
     );
   }

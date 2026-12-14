@@ -38,7 +38,42 @@ class MealCard extends StatelessWidget {
             children: [
               Stack(
                 children: [
-                  MealCoverVisual(meal: meal, height: 84, borderRadius: 16),
+                  Opacity(
+                    opacity: meal.isOrderable ? 1 : 0.72,
+                    child: MealCoverVisual(meal: meal, height: 84, borderRadius: 16),
+                  ),
+                  if (meal.pickupExpired)
+                    Positioned(
+                      left: 6,
+                      top: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF991B1B),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Text(
+                          'Teslim süresi doldu',
+                          style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                  if (!meal.pickupExpired && meal.portions <= 0)
+                    Positioned(
+                      left: 6,
+                      top: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF475569),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Text(
+                          'Tükendi',
+                          style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
                   if (onToggleFavorite != null)
                     Positioned(
                       top: 6,

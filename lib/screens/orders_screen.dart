@@ -4,16 +4,57 @@ import 'package:flutter/services.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../widgets/address_picker.dart';
 import '../widgets/chef_profile.dart';
 import '../widgets/live_track.dart';
 import '../widgets/notification_banner.dart';
 import '../widgets/order_messages.dart';
+import '../widgets/reason_sheet.dart';
 import '../widgets/wallet_sheet.dart';
 
-class OrdersScreen extends StatelessWidget {
+class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key, required this.store});
 
   final AppStore store;
+
+  @override
+  State<OrdersScreen> createState() => _OrdersScreenState();
+}
+
+class _OrdersScreenState extends State<OrdersScreen> {
+  final _keys = <String, GlobalKey>{};
+
+  AppStore get store => widget.store;
+
+  @override
+  void initState() {
+    super.initState();
+    store.addListener(_scrollToFocus);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToFocus());
+  }
+
+  @override
+  void dispose() {
+    store.removeListener(_scrollToFocus);
+    super.dispose();
+  }
+
+  void _scrollToFocus() {
+    final id = store.focusOrderId;
+    if (id == null) return;
+    final key = _keys[id];
+    final ctx = key?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 350),
+        alignment: 0.12,
+      );
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        if (mounted) store.clearFocusOrder();
+      });
+    }
+  }
 
   Future<void> _verify(BuildContext context, LocalOrder order) async {
     final field = TextEditingController();
@@ -113,7 +154,92 @@ class OrdersScreen extends StatelessWidget {
   }
 
   Future<void> _reorder(BuildContext context, LocalOrder order) async {
-    final (error, created) = await store.reorder(order);
+    var address = store.orderAddress;
+    if (address == null || address.city.isEmpty || address.district.isEmpty) {
+      address = await showAddressPicker(
+        context,
+        mode: AddressPickerMode.order,
+        initial: store.browseAddress.fromGps ? null : store.browseAddress,
+      );
+      if (address == null || !context.mounted) return;
+      store.setOrderAddress(address);
+    }
+
+    final meal = store.mealById(order.mealId);
+    final maxCount = (meal?.portions ?? order.portions).clamp(1, AppStore.maxPortionsPerOrder);
+    var count = order.portions.clamp(1, maxCount);
+    final note = TextEditingController(text: order.note);
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialog) {
+            final deposit = (meal?.price ?? (order.total / order.portions)) * count * AppStore.depositRate;
+            return AlertDialog(
+              title: const Text('Tekrar sipariş'),
+              content: SingleChildScrollView(
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(order.mealTitle, style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text(address!.fullLabel, style: const TextStyle(color: inkSoft, fontSize: 12)),
+                      const SizedBox(height: 12),
+                      const Text('Porsiyon', style: TextStyle(fontWeight: FontWeight.w700)),
+                      Row(
+                        children: [
+                          IconButton(
+                            onPressed: count > 1 ? () => setDialog(() => count -= 1) : null,
+                            icon: const Icon(Icons.remove),
+                          ),
+                          Text('$count', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                          IconButton(
+                            onPressed: count < maxCount ? () => setDialog(() => count += 1) : null,
+                            icon: const Icon(Icons.add),
+                          ),
+                        ],
+                      ),
+                      if ((meal?.portions ?? 0) > AppStore.maxPortionsPerOrder)
+                        const Text(
+                          'Tek siparişte en fazla 12 porsiyon',
+                          style: TextStyle(color: inkSoft, fontSize: 12),
+                        ),
+                      TextField(
+                        controller: note,
+                        decoration: const InputDecoration(labelText: 'Sipariş notu'),
+                        maxLines: 2,
+                      ),
+                      const SizedBox(height: 8),
+                      Text('Kapora ≈ ${deposit.toStringAsFixed(0)} ₺', style: const TextStyle(color: inkSoft)),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
+                FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sipariş ver')),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (confirmed != true || !context.mounted) {
+      note.dispose();
+      return;
+    }
+
+    final (error, created) = await store.reorder(
+      order,
+      userAddress: address,
+      count: count,
+      note: note.text,
+    );
+    note.dispose();
     if (!context.mounted) return;
     if (error != null && error.startsWith('INSUFFICIENT_WALLET:')) {
       final needed = error.split(':').last;
@@ -121,28 +247,32 @@ class OrdersScreen extends StatelessWidget {
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(error ?? (created != null ? 'Tekrar sipariş alındı. Kod: ${created.code}' : 'Tekrar sipariş başarısız.'))),
+      SnackBar(
+        content: Text(
+          error ?? (created != null ? 'Tekrar sipariş alındı. Kod: ${created.code}' : 'Tekrar sipariş başarısız.'),
+        ),
+      ),
     );
   }
 
   Future<void> _cancel(BuildContext context, LocalOrder order) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Siparişi iptal et'),
-          content: Text(
-            '${order.deposit.toStringAsFixed(0)} ₺ kapora cüzdanına iade edilir ve porsiyon stoğa geri eklenir.',
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('İptal et')),
-          ],
-        );
-      },
+    if (!order.canCancelByCustomer) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Teslime hazır sipariş müşteri tarafından iptal edilemez. Aşçıyla iletişime geç.'),
+        ),
+      );
+      return;
+    }
+    final reason = await showReasonPicker(
+      context,
+      title: 'Siparişi iptal et',
+      subtitle: '${order.deposit.toStringAsFixed(0)} ₺ kapora cüzdanına iade edilir ve porsiyon stoğa döner.',
+      reasons: customerCancelReasons,
+      confirmLabel: 'İptal et',
     );
-    if (ok != true || !context.mounted) return;
-    final error = await store.cancelOrder(order);
+    if (reason == null || !context.mounted) return;
+    final error = await store.cancelOrder(order, reason: reason, byCook: false);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(error ?? 'Sipariş iptal edildi, kapora iade edildi.')),
@@ -177,6 +307,7 @@ class OrdersScreen extends StatelessWidget {
       listenable: store,
       builder: (context, _) {
         final orders = store.orders;
+        final focusId = store.focusOrderId;
         return SafeArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -224,8 +355,11 @@ class OrdersScreen extends StatelessWidget {
                           final order = orders[index];
                           final meal = store.mealById(order.mealId);
                           final showTrack = meal != null && !order.cancelled && !order.delivered;
+                          final key = _keys.putIfAbsent(order.id, GlobalKey.new);
+                          final highlighted = focusId == order.id;
                           return Material(
-                            color: Colors.white,
+                            key: key,
+                            color: highlighted ? const Color(0xFFD1FAE5) : Colors.white,
                             borderRadius: BorderRadius.circular(18),
                             child: Padding(
                               padding: const EdgeInsets.all(14),
@@ -264,10 +398,20 @@ class OrdersScreen extends StatelessWidget {
                                   if (order.userAddressLabel.isNotEmpty)
                                     Text(order.userAddressLabel, style: const TextStyle(color: inkSoft, fontSize: 12)),
                                   if (order.note.isNotEmpty)
-                                    Text('Not: ${order.note}', style: const TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.w600)),
+                                    Text(
+                                      'Not: ${order.note}',
+                                      style: const TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.w600),
+                                    ),
+                                  if (order.cancelled && order.cancelReason.isNotEmpty)
+                                    Text(
+                                      'İptal/red sebebi: ${order.cancelReason}',
+                                      style: const TextStyle(color: Color(0xFF991B1B), fontWeight: FontWeight.w700),
+                                    ),
                                   Text(_when(order.createdAt), style: const TextStyle(color: inkSoft, fontSize: 12)),
                                   const SizedBox(height: 8),
-                                  Text('Kapora ${order.deposit.toStringAsFixed(0)} ₺ · Kapıda ${order.cashDue.toStringAsFixed(0)} ₺'),
+                                  Text(
+                                    'Kapora ${order.deposit.toStringAsFixed(0)} ₺ · Kapıda ${order.cashDue.toStringAsFixed(0)} ₺',
+                                  ),
                                   if (!order.cancelled) ...[
                                     const SizedBox(height: 8),
                                     Row(
@@ -275,7 +419,11 @@ class OrdersScreen extends StatelessWidget {
                                         Expanded(
                                           child: Text(
                                             'Kod: ${order.code}',
-                                            style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.4, fontSize: 16),
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 1.4,
+                                              fontSize: 16,
+                                            ),
                                           ),
                                         ),
                                         IconButton(
@@ -304,10 +452,15 @@ class OrdersScreen extends StatelessWidget {
                                           onPressed: () => _verify(context, order),
                                           child: const Text('Kapıda kodu doğrula'),
                                         ),
-                                      if (order.canCancel)
+                                      if (order.canCancelByCustomer)
                                         TextButton(
                                           onPressed: () => _cancel(context, order),
                                           child: const Text('İptal / kapora iadesi'),
+                                        ),
+                                      if (order.awaitingPickup && !order.cancelled)
+                                        const Text(
+                                          'Teslime hazır — müşteri iptali kapalı',
+                                          style: TextStyle(color: inkSoft, fontSize: 12, fontWeight: FontWeight.w600),
                                         ),
                                       if (order.delivered)
                                         FilledButton.tonal(

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import 'geo.dart';
+
 class DistrictCoords {
   const DistrictCoords(this.lat, this.lng);
 
@@ -132,6 +134,25 @@ class TurkeyCatalog {
     return centersByCityDistrict[city]?[district];
   }
 
+  /// GPS koordinatına en yakın il/ilçe merkezi.
+  ({String city, String district})? nearestCityDistrict(double lat, double lng) {
+    String? bestCity;
+    String? bestDistrict;
+    var bestKm = double.infinity;
+    for (final cityEntry in centersByCityDistrict.entries) {
+      for (final districtEntry in cityEntry.value.entries) {
+        final km = kmBetween(lat, lng, districtEntry.value.lat, districtEntry.value.lng);
+        if (km < bestKm) {
+          bestKm = km;
+          bestCity = cityEntry.key;
+          bestDistrict = districtEntry.key;
+        }
+      }
+    }
+    if (bestCity == null || bestDistrict == null) return null;
+    return (city: bestCity, district: bestDistrict);
+  }
+
   int get neighbourhoodCount {
     var total = 0;
     for (final districts in neighbourhoodsByCityDistrict.values) {
@@ -153,4 +174,8 @@ List<String> neighbourhoodsOfDistrict(String city, String district) {
 
 DistrictCoords? districtCenter(String city, String district) {
   return TurkeyCatalog.instance.centerOf(city, district);
+}
+
+({String city, String district})? nearestCityDistrict(double lat, double lng) {
+  return TurkeyCatalog.instance.nearestCityDistrict(lat, lng);
 }

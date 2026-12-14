@@ -178,11 +178,12 @@ class _AddressPickerSheetState extends State<AddressPickerSheet> {
       return;
     }
     if (widget.mode == AddressPickerMode.browse) {
+      final nearest = nearestCityDistrict(position.latitude, position.longitude);
       Navigator.pop(
         context,
         UserAddress(
-          city: '',
-          district: '',
+          city: nearest?.city ?? '',
+          district: nearest?.district ?? '',
           neighborhood: '',
           lat: position.latitude,
           lng: position.longitude,

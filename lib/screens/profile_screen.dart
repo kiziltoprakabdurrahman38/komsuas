@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../geo.dart';
+import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../widgets/address_picker.dart';
 import '../widgets/meal_detail.dart';
 import '../widgets/notification_banner.dart';
 import '../widgets/notifications_sheet.dart';
@@ -39,11 +41,68 @@ class ProfileScreen extends StatelessWidget {
     field.dispose();
   }
 
+  Future<void> _editAddress(BuildContext context) async {
+    final selected = await showAddressPicker(
+      context,
+      mode: AddressPickerMode.order,
+      initial: store.orderAddress ?? (store.browseAddress.fromGps ? null : store.browseAddress),
+    );
+    if (selected != null) {
+      store.setOrderAddress(selected);
+      if (!store.useGpsBrowse) {
+        store.setBrowseAddress(selected.copyWith(fromGps: false));
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Adres güncellendi.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _resetDemo(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Demo verilerini sıfırla'),
+        content: const Text(
+          'Tüm siparişler, cüzdan hareketleri, favoriler ve kendi ilanların silinir; örnek yemekler ve 500 ₺ bakiye yeniden yüklenir.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sıfırla')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await store.resetDemoData();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Demo verileri sıfırlandı.')),
+      );
+    }
+  }
+
+  String _when(String iso) {
+    final dt = DateTime.tryParse(iso)?.toLocal();
+    if (dt == null) return '';
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(dt.day)}.${two(dt.month)}.${dt.year} ${two(dt.hour)}:${two(dt.minute)}';
+  }
+
+  Color _ledgerColor(WalletEntry entry) {
+    if (entry.amount > 0) return brandDeep;
+    if (entry.amount < 0) return const Color(0xFF991B1B);
+    return inkSoft;
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
+        final address = store.orderAddress;
+        final ledger = store.walletLedger;
         return SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(20),
@@ -92,7 +151,19 @@ class ProfileScreen extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 12),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.home_outlined, color: brandDeep),
+                        title: const Text('Kayıtlı mahalle / adres', style: TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text(
+                          address?.fullLabel ?? 'Henüz kayıtlı sipariş adresi yok',
+                          style: const TextStyle(color: inkSoft),
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => _editAddress(context),
+                      ),
+                      const SizedBox(height: 8),
                       Row(
                         children: [
                           _StatChip(label: 'Açık sipariş', value: '${store.openOrderCount}'),
@@ -147,6 +218,40 @@ class ProfileScreen extends StatelessWidget {
                             ),
                         ],
                       ),
+                      const SizedBox(height: 16),
+                      const Text('Cüzdan ekstresi', style: TextStyle(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 8),
+                      if (ledger.isEmpty)
+                        const Text('Henüz hareket yok.', style: TextStyle(color: inkSoft))
+                      else
+                        ...ledger.take(20).map((entry) {
+                          final sign = entry.amount > 0
+                              ? '+${entry.amount.toStringAsFixed(0)}'
+                              : entry.amount < 0
+                                  ? entry.amount.toStringAsFixed(0)
+                                  : '0';
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(entry.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+                                      Text(_when(entry.createdAt), style: const TextStyle(color: inkSoft, fontSize: 11)),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  '$sign ₺',
+                                  style: TextStyle(fontWeight: FontWeight.w800, color: _ledgerColor(entry)),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
                     ],
                   ),
                 ),
@@ -163,7 +268,11 @@ class ProfileScreen extends StatelessWidget {
                       : 'Sipariş ve iade bildirimleri',
                 ),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => showNotificationsSheet(context, store),
+                onTap: () => showNotificationsSheet(
+                  context,
+                  store,
+                  onOpenNotification: store.notificationNavigator,
+                ),
               ),
               const SizedBox(height: 16),
               Text('Favorilerim (${store.favoriteMeals.length})', style: brandTitle(context).copyWith(fontSize: 22)),
@@ -185,7 +294,13 @@ class ProfileScreen extends StatelessWidget {
                     ),
                   );
                 }),
-              const SizedBox(height: 16),
+              const SizedBox(height: 20),
+              OutlinedButton.icon(
+                onPressed: () => _resetDemo(context),
+                icon: const Icon(Icons.restart_alt),
+                label: const Text('Demo Verilerini Sıfırla'),
+              ),
+              const SizedBox(height: 12),
               const Text(
                 'Bakiye, ilanlar ve siparişler yalnızca bu cihazda saklanır. Uygulama kapanıp açılsa da durur.',
                 style: TextStyle(color: inkSoft, height: 1.4),

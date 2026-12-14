@@ -12,13 +12,19 @@ import 'meal_card.dart';
 import 'meal_detail.dart';
 import 'notification_banner.dart';
 
-enum _SortMode { nearest, cheapest, newest }
+enum _SortMode { nearest, cheapest, newest, topRated }
 
 class MarketView extends StatefulWidget {
-  const MarketView({super.key, required this.store, required this.autofocusSearch});
+  const MarketView({
+    super.key,
+    required this.store,
+    required this.autofocusSearch,
+    this.onManageKitchen,
+  });
 
   final AppStore store;
   final bool autofocusSearch;
+  final VoidCallback? onManageKitchen;
 
   @override
   State<MarketView> createState() => _MarketViewState();
@@ -30,6 +36,8 @@ class _MarketViewState extends State<MarketView> {
   _SortMode _sort = _SortMode.nearest;
   bool _favoritesOnly = false;
   bool _expandedNearby = false;
+  bool _showSoldOut = false;
+  final Set<String> _dietTags = {};
 
   @override
   void initState() {
@@ -66,6 +74,8 @@ class _MarketViewState extends State<MarketView> {
       kind: _kind,
       query: _query.text,
       favoritesOnly: _favoritesOnly,
+      includeSoldOut: _showSoldOut,
+      dietTags: _dietTags,
     );
     rows.sort((a, b) {
       switch (_sort) {
@@ -73,6 +83,12 @@ class _MarketViewState extends State<MarketView> {
           return a.price.compareTo(b.price);
         case _SortMode.newest:
           return b.id.compareTo(a.id);
+        case _SortMode.topRated:
+          final ra = a.ratingAverage ?? -1;
+          final rb = b.ratingAverage ?? -1;
+          final cmp = rb.compareTo(ra);
+          if (cmp != 0) return cmp;
+          return b.ratingCount.compareTo(a.ratingCount);
         case _SortMode.nearest:
           final da = kmBetween(store.centerLat, store.centerLng, a.lat, a.lng);
           final db = kmBetween(store.centerLat, store.centerLng, b.lat, b.lng);
@@ -111,11 +127,23 @@ class _MarketViewState extends State<MarketView> {
     final mode = classifyScreen(size, orientation);
     final columns = gridColumns(mode, size.width);
     final store = widget.store;
-    final strictEmpty = store.mealsWithin(AppStore.radiusKm, kind: _kind, query: _query.text, favoritesOnly: _favoritesOnly).isEmpty;
+    final strictEmpty = store
+        .mealsWithin(
+          AppStore.radiusKm,
+          kind: _kind,
+          query: _query.text,
+          favoritesOnly: _favoritesOnly,
+          includeSoldOut: _showSoldOut,
+          dietTags: _dietTags,
+        )
+        .isEmpty;
     final meals = _visible();
-    final chipLabel = store.useGpsBrowse
-        ? 'Yakınım · ${_radius.toStringAsFixed(0)} km'
-        : '${store.browseAddress.shortLabel} · ${_radius.toStringAsFixed(0)} km';
+    final place = store.useGpsBrowse
+        ? (store.browseAddress.city.isNotEmpty && store.browseAddress.district.isNotEmpty
+            ? '${store.browseAddress.city}, ${store.browseAddress.district}'
+            : 'Yakınım')
+        : store.browseAddress.shortLabel;
+    final chipLabel = '$place · ${_radius.toStringAsFixed(0)} km';
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return SafeArea(
@@ -203,6 +231,36 @@ class _MarketViewState extends State<MarketView> {
                     ],
                   ),
                 ),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final tag in dietFilterOptions)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: FilterChip(
+                            label: Text(tag),
+                            selected: _dietTags.contains(tag),
+                            onSelected: (selected) {
+                              setState(() {
+                                if (selected) {
+                                  _dietTags.add(tag);
+                                } else {
+                                  _dietTags.remove(tag);
+                                }
+                              });
+                            },
+                          ),
+                        ),
+                      FilterChip(
+                        label: const Text('Tükenenleri Göster'),
+                        selected: _showSoldOut,
+                        onSelected: (value) => setState(() => _showSoldOut = value),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -225,6 +283,7 @@ class _MarketViewState extends State<MarketView> {
                     items: const [
                       DropdownMenuItem(value: _SortMode.nearest, child: Text('En yakın')),
                       DropdownMenuItem(value: _SortMode.cheapest, child: Text('En ucuz')),
+                      DropdownMenuItem(value: _SortMode.topRated, child: Text('En yüksek puan')),
                       DropdownMenuItem(value: _SortMode.newest, child: Text('En yeni')),
                     ],
                     onChanged: (value) {
@@ -288,7 +347,7 @@ class _MarketViewState extends State<MarketView> {
                       padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottomInset),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
-                        mainAxisExtent: 310,
+                        mainAxisExtent: 330,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 12,
                       ),
@@ -302,7 +361,12 @@ class _MarketViewState extends State<MarketView> {
                           favorite: store.isFavorite(meal.id),
                           onToggleFavorite: () => store.toggleFavorite(meal.id),
                           onChefTap: () => showChefProfile(context, store, meal.chef),
-                          onOpen: () => showMealDetail(context, store, meal),
+                          onOpen: () => showMealDetail(
+                            context,
+                            store,
+                            meal,
+                            onManageKitchen: widget.onManageKitchen,
+                          ),
                         );
                       },
                     ),
