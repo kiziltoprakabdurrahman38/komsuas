@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../store.dart';
 import '../theme.dart';
+import '../widgets/wallet_sheet.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key, required this.store});
@@ -114,19 +115,25 @@ class ProfileScreen extends StatelessWidget {
                         style: TextStyle(color: inkSoft, fontSize: 12),
                       ),
                       const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: () => showWalletTopUp(context, store),
+                        style: FilledButton.styleFrom(backgroundColor: brand),
+                        icon: const Icon(Icons.account_balance_wallet_outlined),
+                        label: const Text('Bakiye yükle'),
+                      ),
+                      const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         children: [
                           for (final amount in const [100.0, 250.0, 500.0])
-                            FilledButton(
+                            OutlinedButton(
                               onPressed: () {
                                 store.topUp(amount);
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(content: Text('${amount.toStringAsFixed(0)} ₺ yüklendi.')),
                                 );
                               },
-                              style: FilledButton.styleFrom(backgroundColor: brand),
                               child: Text('+${amount.toStringAsFixed(0)} ₺'),
                             ),
                         ],

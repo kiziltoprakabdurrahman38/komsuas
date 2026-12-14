@@ -15,6 +15,11 @@ class Meal {
     required this.kind,
     this.neighborhood = '',
     this.userAdded = false,
+    this.pickupWindow = '18:00 - 20:30',
+    this.allergens = '',
+    this.coverId = 'ev',
+    this.ratingSum = 0,
+    this.ratingCount = 0,
   });
 
   final String id;
@@ -30,13 +35,22 @@ class Meal {
   final String description;
   final String kind;
   final bool userAdded;
+  final String pickupWindow;
+  final String allergens;
+  final String coverId;
+  double ratingSum;
+  int ratingCount;
 
   String get kindLabel => categoryLabel(kind);
 
-  String get placeLabel {
+  String get publicPlaceLabel {
     final parts = [if (neighborhood.isNotEmpty) neighborhood, district, city];
     return parts.join(', ');
   }
+
+  String get placeLabel => publicPlaceLabel;
+
+  double? get ratingAverage => ratingCount == 0 ? null : ratingSum / ratingCount;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -52,6 +66,11 @@ class Meal {
         'description': description,
         'kind': kind,
         'userAdded': userAdded,
+        'pickupWindow': pickupWindow,
+        'allergens': allergens,
+        'coverId': coverId,
+        'ratingSum': ratingSum,
+        'ratingCount': ratingCount,
       };
 
   factory Meal.fromJson(Map<String, dynamic> json) {
@@ -69,6 +88,11 @@ class Meal {
       description: json['description'] as String,
       kind: _migrateKind(json['kind'] as String? ?? 'ana'),
       userAdded: json['userAdded'] as bool? ?? false,
+      pickupWindow: json['pickupWindow'] as String? ?? '18:00 - 20:30',
+      allergens: json['allergens'] as String? ?? '',
+      coverId: json['coverId'] as String? ?? 'ev',
+      ratingSum: (json['ratingSum'] as num?)?.toDouble() ?? 0,
+      ratingCount: (json['ratingCount'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -164,6 +188,7 @@ class UserAddress {
   }
 }
 
+/// preparing → ready → delivered | cancelled
 class LocalOrder {
   LocalOrder({
     required this.id,
@@ -178,6 +203,8 @@ class LocalOrder {
     required this.status,
     required this.createdAt,
     this.userAddressLabel = '',
+    this.rating,
+    this.review = '',
   });
 
   final String id;
@@ -192,8 +219,30 @@ class LocalOrder {
   String status;
   final String createdAt;
   final String userAddressLabel;
+  int? rating;
+  String review;
 
   bool get delivered => status == 'delivered';
+  bool get cancelled => status == 'cancelled';
+  bool get canCancel => status == 'preparing' || status == 'ready' || status == 'reserved';
+  bool get canAdvance => status == 'preparing' || status == 'reserved';
+  bool get awaitingPickup => status == 'ready';
+  bool get canRate => delivered && rating == null;
+
+  String get statusLabel {
+    switch (status) {
+      case 'ready':
+        return 'Teslime hazır';
+      case 'delivered':
+        return 'Teslim edildi';
+      case 'cancelled':
+        return 'İptal edildi';
+      case 'reserved':
+      case 'preparing':
+      default:
+        return 'Hazırlanıyor';
+    }
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -208,9 +257,13 @@ class LocalOrder {
         'status': status,
         'createdAt': createdAt,
         'userAddressLabel': userAddressLabel,
+        'rating': rating,
+        'review': review,
       };
 
   factory LocalOrder.fromJson(Map<String, dynamic> json) {
+    var status = json['status'] as String? ?? 'preparing';
+    if (status == 'reserved') status = 'preparing';
     return LocalOrder(
       id: json['id'] as String,
       mealId: json['mealId'] as String,
@@ -221,9 +274,36 @@ class LocalOrder {
       deposit: (json['deposit'] as num).toDouble(),
       cashDue: (json['cashDue'] as num).toDouble(),
       code: json['code'] as String,
-      status: json['status'] as String,
+      status: status,
       createdAt: json['createdAt'] as String,
       userAddressLabel: json['userAddressLabel'] as String? ?? '',
+      rating: (json['rating'] as num?)?.toInt(),
+      review: json['review'] as String? ?? '',
     );
   }
+}
+
+class MealCover {
+  const MealCover(this.id, this.label, this.colors);
+  final String id;
+  final String label;
+  final List<int> colors;
+}
+
+const coverPresets = <MealCover>[
+  MealCover('ev', 'Ev yemeği', [0xFFA7F3D0, 0xFF0F766E]),
+  MealCover('corba', 'Çorba', [0xFFBAE6FD, 0xFF0284C7]),
+  MealCover('tatli', 'Tatlı', [0xFFFDE68A, 0xFFF59E0B]),
+  MealCover('hamur', 'Hamur / Börek', [0xFFFED7AA, 0xFFEA580C]),
+  MealCover('salata', 'Salata', [0xFFBBF7D0, 0xFF16A34A]),
+  MealCover('kahvalti', 'Kahvaltı', [0xFFFBCFE8, 0xFFDB2777]),
+  MealCover('icecek', 'İçecek', [0xFFA5F3FC, 0xFF0891B2]),
+  MealCover('etli', 'Etli yemek', [0xFFFECACA, 0xFFB91C1C]),
+];
+
+MealCover coverById(String id) {
+  for (final cover in coverPresets) {
+    if (cover.id == id) return cover;
+  }
+  return coverPresets.first;
 }

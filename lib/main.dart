@@ -22,6 +22,12 @@ class KomsuasApp extends StatelessWidget {
       title: 'KomşuAş',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      builder: (context, child) {
+        return GestureDetector(
+          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const BootScreen(),
     );
   }

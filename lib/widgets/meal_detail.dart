@@ -8,6 +8,7 @@ import '../theme.dart';
 import 'address_picker.dart';
 import 'directions.dart';
 import 'meal_map.dart';
+import 'wallet_sheet.dart';
 
 Future<void> showMealDetail(BuildContext context, AppStore store, Meal meal) async {
   final size = MediaQuery.sizeOf(context);
@@ -21,14 +22,17 @@ Future<void> showMealDetail(BuildContext context, AppStore store, Meal meal) asy
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (context) {
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.92,
-          minChildSize: 0.55,
-          maxChildSize: 0.96,
-          builder: (context, scroll) {
-            return MealDetailView(store: store, meal: meal, scrollController: scroll, split: false);
-          },
+        return Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          child: DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.92,
+            minChildSize: 0.55,
+            maxChildSize: 0.96,
+            builder: (context, scroll) {
+              return MealDetailView(store: store, meal: meal, scrollController: scroll, split: false);
+            },
+          ),
         );
       },
     );
@@ -79,6 +83,7 @@ class _MealDetailViewState extends State<MealDetailView> {
 
   Meal get meal => widget.meal;
   AppStore get store => widget.store;
+  bool get unlocked => store.hasUnlockedLocation(meal.id);
 
   Future<void> _reserve() async {
     final address = await showAddressPicker(
@@ -90,9 +95,34 @@ class _MealDetailViewState extends State<MealDetailView> {
     final (error, order) = store.reserve(meal, userAddress: address, count: _count);
     if (!mounted) return;
     if (error != null || order == null) {
+      if (error != null && error.startsWith('INSUFFICIENT_WALLET:')) {
+        final needed = error.split(':').last;
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) {
+            return AlertDialog(
+              title: const Text('Yetersiz bakiye'),
+              content: Text('Kapora için en az $needed ₺ gerekli.'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Vazgeç')),
+                FilledButton(
+                  onPressed: () {
+                    Navigator.pop(dialogContext);
+                    showWalletTopUp(context, store, neededAmount: needed);
+                  },
+                  style: FilledButton.styleFrom(backgroundColor: brand),
+                  child: const Text('Cüzdan yükle'),
+                ),
+              ],
+            );
+          },
+        );
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error ?? 'Rezervasyon başarısız.')));
       return;
     }
+    setState(() {});
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -106,6 +136,8 @@ class _MealDetailViewState extends State<MealDetailView> {
               const SizedBox(height: 8),
               Text('Kapora ${order.deposit.toStringAsFixed(0)} ₺ alındı.'),
               Text('Kapıda ${order.cashDue.toStringAsFixed(0)} ₺ ödeyeceksin.'),
+              const SizedBox(height: 8),
+              const Text('Kapı konumu ve yol tarifi artık açıldı.', style: TextStyle(color: inkSoft)),
               const SizedBox(height: 12),
               const Text('Teslimat kodun', style: TextStyle(color: inkSoft)),
               const SizedBox(height: 4),
@@ -136,7 +168,7 @@ class _MealDetailViewState extends State<MealDetailView> {
         );
       },
     );
-    if (mounted) Navigator.pop(context);
+    if (mounted) setState(() {});
   }
 
   @override
@@ -172,6 +204,16 @@ class _MealDetailViewState extends State<MealDetailView> {
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
+              IconButton(
+                onPressed: () {
+                  store.toggleFavorite(meal.id);
+                  setState(() {});
+                },
+                icon: Icon(
+                  store.isFavorite(meal.id) ? Icons.favorite : Icons.favorite_border,
+                  color: store.isFavorite(meal.id) ? Colors.redAccent : null,
+                ),
+              ),
               IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
             ],
           ),
@@ -183,6 +225,7 @@ class _MealDetailViewState extends State<MealDetailView> {
   }
 
   Widget _visuals() {
+    final cover = coverById(meal.coverId);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -191,7 +234,7 @@ class _MealDetailViewState extends State<MealDetailView> {
           width: double.infinity,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            gradient: const LinearGradient(colors: [Color(0xFF99F6E4), Color(0xFF0F766E)]),
+            gradient: LinearGradient(colors: [Color(cover.colors.first), Color(cover.colors.last)]),
           ),
           alignment: Alignment.bottomLeft,
           padding: const EdgeInsets.all(16),
@@ -199,8 +242,43 @@ class _MealDetailViewState extends State<MealDetailView> {
         ),
         const SizedBox(height: 12),
         Text(meal.description, style: const TextStyle(height: 1.4, color: ink)),
+        if (meal.allergens.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('Alerjen: ${meal.allergens}', style: const TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.w600)),
+        ],
         const SizedBox(height: 12),
-        MealMap(lat: meal.lat, lng: meal.lng),
+        if (unlocked) ...[
+          MealMap(lat: meal.lat, lng: meal.lng),
+        ] else ...[
+          Container(
+            height: 160,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE8EEF0),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0x22000000)),
+            ),
+            padding: const EdgeInsets.all(16),
+            child: const Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.lock_outline, color: brandDeep),
+                SizedBox(height: 8),
+                Text(
+                  'Kapı adresi ve harita, %30 kapora sonrası açılır.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Şimdilik yalnızca mahalle ve mesafe görünür.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: inkSoft, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -209,12 +287,16 @@ class _MealDetailViewState extends State<MealDetailView> {
     final deposit = meal.price * _count * AppStore.depositRate;
     final cash = meal.price * _count - deposit;
     final maxCount = meal.portions.clamp(0, 12);
+    final rating = meal.ratingAverage;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(meal.chef, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
-        Text(meal.placeLabel, style: const TextStyle(color: inkSoft)),
+        Text(meal.publicPlaceLabel, style: const TextStyle(color: inkSoft)),
+        Text('Gel-al: ${meal.pickupWindow}', style: const TextStyle(color: inkSoft)),
+        if (rating != null)
+          Text('★ ${rating.toStringAsFixed(1)} (${meal.ratingCount})', style: const TextStyle(color: brandDeep, fontWeight: FontWeight.w700)),
         const SizedBox(height: 12),
         Text(
           '${meal.price.toStringAsFixed(0)} ₺ / porsiyon',
@@ -252,9 +334,15 @@ class _MealDetailViewState extends State<MealDetailView> {
         SizedBox(
           width: double.infinity,
           child: OutlinedButton.icon(
-            onPressed: () => openDirections(context, meal),
-            icon: const Icon(Icons.navigation_outlined),
-            label: const Text("Google Haritalar'da Yol Tarifi Al"),
+            onPressed: unlocked
+                ? () => openDirections(context, meal)
+                : () {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Yol tarifi, kapora sonrası açılır.')),
+                    );
+                  },
+            icon: Icon(unlocked ? Icons.navigation_outlined : Icons.lock_outline),
+            label: Text(unlocked ? "Google Haritalar'da Yol Tarifi Al" : 'Yol tarifi (kapora sonrası)'),
           ),
         ),
         const SizedBox(height: 8),

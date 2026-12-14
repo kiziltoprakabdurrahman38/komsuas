@@ -17,11 +17,14 @@ class OrdersScreen extends StatelessWidget {
       builder: (context) {
         return AlertDialog(
           title: const Text('Teslimat kodu'),
-          content: TextField(
-            controller: field,
-            keyboardType: TextInputType.number,
-            maxLength: 6,
-            decoration: const InputDecoration(labelText: '6 haneli kod'),
+          content: Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+            child: TextField(
+              controller: field,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              decoration: const InputDecoration(labelText: '6 haneli kod'),
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
@@ -40,6 +43,55 @@ class OrdersScreen extends StatelessWidget {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(matched ? 'Teslimat doğrulandı.' : 'Kod eşleşmedi.')),
     );
+    if (matched && context.mounted) {
+      await _rate(context, order);
+    }
+  }
+
+  Future<void> _rate(BuildContext context, LocalOrder order) async {
+    if (!order.canRate) return;
+    var stars = 5;
+    final review = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialog) {
+            return AlertDialog(
+              title: const Text('Aşçıyı puanla'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var i = 1; i <= 5; i++)
+                        IconButton(
+                          onPressed: () => setDialog(() => stars = i),
+                          icon: Icon(i <= stars ? Icons.star : Icons.star_border, color: const Color(0xFFF59E0B)),
+                        ),
+                    ],
+                  ),
+                  TextField(
+                    controller: review,
+                    decoration: const InputDecoration(labelText: 'Kısa yorum (isteğe bağlı)'),
+                    maxLines: 2,
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Sonra')),
+                FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Gönder')),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (ok == true) {
+      store.rateOrder(order, stars: stars, review: review.text);
+    }
+    review.dispose();
   }
 
   Future<void> _copyCode(BuildContext context, String code) async {
@@ -50,11 +102,48 @@ class OrdersScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _cancel(BuildContext context, LocalOrder order) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Siparişi iptal et'),
+          content: Text(
+            '${order.deposit.toStringAsFixed(0)} ₺ kapora cüzdanına iade edilir ve porsiyon stoğa geri eklenir.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('İptal et')),
+          ],
+        );
+      },
+    );
+    if (ok != true || !context.mounted) return;
+    final error = store.cancelOrder(order);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(error ?? 'Sipariş iptal edildi, kapora iade edildi.')),
+    );
+  }
+
   String _when(String iso) {
     final dt = DateTime.tryParse(iso)?.toLocal();
     if (dt == null) return '';
     String two(int n) => n.toString().padLeft(2, '0');
     return '${two(dt.day)}.${two(dt.month)} ${two(dt.hour)}:${two(dt.minute)}';
+  }
+
+  Color _statusColor(LocalOrder order) {
+    if (order.cancelled) return const Color(0xFFFEE2E2);
+    if (order.delivered) return const Color(0xFFD1FAE5);
+    if (order.awaitingPickup) return const Color(0xFFDBEAFE);
+    return const Color(0xFFFEF3C7);
+  }
+
+  Color _statusText(LocalOrder order) {
+    if (order.cancelled) return const Color(0xFF991B1B);
+    if (order.delivered) return brandDeep;
+    if (order.awaitingPickup) return const Color(0xFF1D4ED8);
+    return const Color(0xFF92400E);
   }
 
   @override
@@ -85,17 +174,13 @@ class OrdersScreen extends StatelessWidget {
               ),
               Expanded(
                 child: orders.isEmpty
-                    ? Center(
+                    ? const Center(
                         child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.receipt_long_outlined, size: 48, color: brand.withValues(alpha: 0.5)),
-                              const SizedBox(height: 12),
-                              const Text('Yakınındaki bir yemeği rezerve et,', textAlign: TextAlign.center),
-                              const Text('teslimat kodun burada görünsün.', textAlign: TextAlign.center, style: TextStyle(color: inkSoft)),
-                            ],
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'Yakınındaki bir yemeği rezerve et,\nHazırlanıyor → Teslime hazır → Kod ile teslim.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: inkSoft, height: 1.4),
                           ),
                         ),
                       )
@@ -121,15 +206,15 @@ class OrdersScreen extends StatelessWidget {
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                         decoration: BoxDecoration(
-                                          color: order.delivered ? const Color(0xFFD1FAE5) : const Color(0xFFFEF3C7),
+                                          color: _statusColor(order),
                                           borderRadius: BorderRadius.circular(999),
                                         ),
                                         child: Text(
-                                          order.delivered ? 'Teslim edildi' : 'Bekliyor',
+                                          order.statusLabel,
                                           style: TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w700,
-                                            color: order.delivered ? brandDeep : const Color(0xFF92400E),
+                                            color: _statusText(order),
                                           ),
                                         ),
                                       ),
@@ -141,30 +226,59 @@ class OrdersScreen extends StatelessWidget {
                                   Text(_when(order.createdAt), style: const TextStyle(color: inkSoft, fontSize: 12)),
                                   const SizedBox(height: 8),
                                   Text('Kapora ${order.deposit.toStringAsFixed(0)} ₺ · Kapıda ${order.cashDue.toStringAsFixed(0)} ₺'),
-                                  const SizedBox(height: 8),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          'Kod: ${order.code}',
-                                          style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.4, fontSize: 16),
+                                  if (!order.cancelled) ...[
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            'Kod: ${order.code}',
+                                            style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.4, fontSize: 16),
+                                          ),
                                         ),
-                                      ),
-                                      IconButton(
-                                        tooltip: 'Kopyala',
-                                        onPressed: () => _copyCode(context, order.code),
-                                        icon: const Icon(Icons.copy_rounded, size: 20),
-                                      ),
+                                        IconButton(
+                                          tooltip: 'Kopyala',
+                                          onPressed: () => _copyCode(context, order.code),
+                                          icon: const Icon(Icons.copy_rounded, size: 20),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: [
+                                      if (order.canAdvance)
+                                        OutlinedButton(
+                                          onPressed: () {
+                                            store.markReady(order);
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              const SnackBar(content: Text('Durum: Teslime hazır')),
+                                            );
+                                          },
+                                          child: const Text('Teslime hazır işaretle'),
+                                        ),
+                                      if (!order.cancelled && !order.delivered)
+                                        OutlinedButton(
+                                          onPressed: () => _verify(context, order),
+                                          child: const Text('Kapıda kodu doğrula'),
+                                        ),
+                                      if (order.canCancel)
+                                        TextButton(
+                                          onPressed: () => _cancel(context, order),
+                                          child: const Text('İptal / kapora iadesi'),
+                                        ),
+                                      if (order.canRate)
+                                        FilledButton(
+                                          onPressed: () => _rate(context, order),
+                                          style: FilledButton.styleFrom(backgroundColor: brand),
+                                          child: const Text('Puanla'),
+                                        ),
+                                      if (order.rating != null)
+                                        Text('Senin puanın: ${order.rating}★', style: const TextStyle(color: brandDeep, fontWeight: FontWeight.w700)),
                                     ],
                                   ),
-                                  if (!order.delivered)
-                                    SizedBox(
-                                      width: double.infinity,
-                                      child: OutlinedButton(
-                                        onPressed: () => _verify(context, order),
-                                        child: const Text('Kapıda kodu doğrula'),
-                                      ),
-                                    ),
                                 ],
                               ),
                             ),

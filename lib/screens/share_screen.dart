@@ -20,8 +20,19 @@ class _ShareScreenState extends State<ShareScreen> {
   final _description = TextEditingController();
   final _price = TextEditingController();
   final _portions = TextEditingController(text: '4');
+  final _allergens = TextEditingController();
   String _kind = 'ana';
+  String _coverId = 'ev';
+  String _pickupWindow = '18:00 - 20:30';
   UserAddress? _address;
+
+  static const _windows = <String>[
+    '12:00 - 14:00',
+    '14:00 - 16:00',
+    '16:00 - 18:00',
+    '18:00 - 20:30',
+    '19:00 - 21:00',
+  ];
 
   @override
   void initState() {
@@ -38,6 +49,7 @@ class _ShareScreenState extends State<ShareScreen> {
     _description.dispose();
     _price.dispose();
     _portions.dispose();
+    _allergens.dispose();
     super.dispose();
   }
 
@@ -65,6 +77,9 @@ class _ShareScreenState extends State<ShareScreen> {
       portions: int.tryParse(_portions.text) ?? 0,
       kind: _kind,
       address: address,
+      pickupWindow: _pickupWindow,
+      allergens: _allergens.text,
+      coverId: _coverId,
     );
     if (error != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
@@ -73,6 +88,11 @@ class _ShareScreenState extends State<ShareScreen> {
     _title.clear();
     _description.clear();
     _price.clear();
+    _allergens.clear();
+    setState(() {
+      _coverId = 'ev';
+      _pickupWindow = '18:00 - 20:30';
+    });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('İlan cihazına kaydedildi.')),
     );
@@ -81,16 +101,62 @@ class _ShareScreenState extends State<ShareScreen> {
   @override
   Widget build(BuildContext context) {
     final categories = mealCategories.where((item) => item.id != 'all').toList();
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     return SafeArea(
       child: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
         children: [
           Text('Yemek Paylaş', style: brandTitle(context)),
           const SizedBox(height: 6),
           Text('Aşçı: ${widget.store.displayName}', style: const TextStyle(color: inkSoft)),
           const SizedBox(height: 16),
+          const Text('Kapak görseli', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 72,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: coverPresets.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final cover = coverPresets[index];
+                final selected = cover.id == _coverId;
+                return InkWell(
+                  onTap: () => setState(() => _coverId = cover.id),
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    width: 120,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: selected ? brand : const Color(0x22000000), width: selected ? 2 : 1),
+                      gradient: LinearGradient(
+                        colors: [
+                          Color(cover.colors.first),
+                          Color(cover.colors.last),
+                        ],
+                      ),
+                    ),
+                    alignment: Alignment.bottomLeft,
+                    padding: const EdgeInsets.all(8),
+                    child: Text(
+                      cover.label,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 14),
           TextField(controller: _title, decoration: const InputDecoration(labelText: 'Yemek adı')),
           TextField(controller: _description, decoration: const InputDecoration(labelText: 'Açıklama'), maxLines: 3),
+          TextField(
+            controller: _allergens,
+            decoration: const InputDecoration(
+              labelText: 'İçindekiler / alerjen uyarısı',
+              hintText: 'Örn: glüten, süt, ceviz',
+            ),
+          ),
           TextField(controller: _price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Porsiyon fiyatı (₺)')),
           TextField(controller: _portions, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Porsiyon')),
           const SizedBox(height: 12),
@@ -102,6 +168,15 @@ class _ShareScreenState extends State<ShareScreen> {
             ],
             onChanged: (value) => setState(() => _kind = value ?? 'ana'),
           ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: _pickupWindow,
+            decoration: const InputDecoration(labelText: 'Gel-al saat aralığı'),
+            items: [
+              for (final window in _windows) DropdownMenuItem(value: window, child: Text(window)),
+            ],
+            onChanged: (value) => setState(() => _pickupWindow = value ?? _pickupWindow),
+          ),
           const SizedBox(height: 14),
           const Text('Teslimat kapısı', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
@@ -109,6 +184,11 @@ class _ShareScreenState extends State<ShareScreen> {
             onPressed: _pickAddress,
             icon: const Icon(Icons.home_work_outlined),
             label: Text(_address?.fullLabel ?? 'İl → İlçe → Mahalle seç / haritadan işaretle'),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Kapı adresi yalnızca kapora ödeyen müşteriye açılır.',
+            style: TextStyle(color: inkSoft, fontSize: 12),
           ),
           const SizedBox(height: 20),
           FilledButton(

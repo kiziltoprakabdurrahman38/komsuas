@@ -10,6 +10,8 @@ import 'address_picker.dart';
 import 'meal_card.dart';
 import 'meal_detail.dart';
 
+enum _SortMode { nearest, cheapest, newest }
+
 class MarketView extends StatefulWidget {
   const MarketView({super.key, required this.store, required this.autofocusSearch});
 
@@ -20,12 +22,12 @@ class MarketView extends StatefulWidget {
   State<MarketView> createState() => _MarketViewState();
 }
 
-enum _SortMode { nearest, cheapest, newest }
-
 class _MarketViewState extends State<MarketView> {
   final _query = TextEditingController();
   String _kind = 'all';
   _SortMode _sort = _SortMode.nearest;
+  bool _favoritesOnly = false;
+  bool _expandedNearby = false;
 
   @override
   void initState() {
@@ -53,19 +55,16 @@ class _MarketViewState extends State<MarketView> {
     if (mounted) setState(() {});
   }
 
+  double get _radius => _expandedNearby ? AppStore.nearbyFallbackKm : AppStore.radiusKm;
+
   List<Meal> _visible() {
     final store = widget.store;
-    final q = _query.text.trim().toLowerCase();
-    final rows = store.meals.where((meal) {
-      if (meal.portions <= 0) return false;
-      if (_kind != 'all' && meal.kind != _kind) return false;
-      if (kmBetween(store.centerLat, store.centerLng, meal.lat, meal.lng) > AppStore.radiusKm) {
-        return false;
-      }
-      if (q.isEmpty) return true;
-      final blob = '${meal.title} ${meal.chef} ${meal.description} ${meal.city} ${meal.district}'.toLowerCase();
-      return blob.contains(q);
-    }).toList();
+    final rows = store.mealsWithin(
+      _radius,
+      kind: _kind,
+      query: _query.text,
+      favoritesOnly: _favoritesOnly,
+    );
     rows.sort((a, b) {
       switch (_sort) {
         case _SortMode.cheapest:
@@ -98,6 +97,7 @@ class _MarketViewState extends State<MarketView> {
       initial: widget.store.browseAddress,
     );
     if (selected != null) {
+      setState(() => _expandedNearby = false);
       widget.store.setBrowseAddress(selected);
     }
   }
@@ -108,11 +108,13 @@ class _MarketViewState extends State<MarketView> {
     final orientation = MediaQuery.orientationOf(context);
     final mode = classifyScreen(size, orientation);
     final columns = gridColumns(mode, size.width);
-    final meals = _visible();
     final store = widget.store;
+    final strictEmpty = store.mealsWithin(AppStore.radiusKm, kind: _kind, query: _query.text, favoritesOnly: _favoritesOnly).isEmpty;
+    final meals = _visible();
     final chipLabel = store.useGpsBrowse
-        ? 'Yakınım · 20 km'
-        : '${store.browseAddress.shortLabel} · 20 km';
+        ? 'Yakınım · ${_radius.toStringAsFixed(0)} km'
+        : '${store.browseAddress.shortLabel} · ${_radius.toStringAsFixed(0)} km';
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return SafeArea(
       child: Column(
@@ -150,6 +152,14 @@ class _MarketViewState extends State<MarketView> {
                   decoration: InputDecoration(
                     hintText: 'Yemek, malzeme veya aşçı ara',
                     prefixIcon: const Icon(Icons.search),
+                    suffixIcon: IconButton(
+                      tooltip: 'Favorilerim',
+                      onPressed: () => setState(() => _favoritesOnly = !_favoritesOnly),
+                      icon: Icon(
+                        _favoritesOnly ? Icons.favorite : Icons.favorite_border,
+                        color: _favoritesOnly ? Colors.redAccent : null,
+                      ),
+                    ),
                     filled: true,
                     fillColor: Colors.white.withValues(alpha: 0.8),
                     border: OutlineInputBorder(
@@ -188,7 +198,9 @@ class _MarketViewState extends State<MarketView> {
               children: [
                 Expanded(
                   child: Text(
-                    meals.isEmpty ? '20 km içinde ilan yok' : '${meals.length} ilan · 20 km',
+                    meals.isEmpty
+                        ? (_favoritesOnly ? 'Favori ilan yok' : 'Bu çevrede ilan yok')
+                        : '${meals.length} ilan · ${_radius.toStringAsFixed(0)} km${_expandedNearby ? ' (komşu)' : ''}',
                     style: const TextStyle(color: inkSoft),
                   ),
                 ),
@@ -209,6 +221,15 @@ class _MarketViewState extends State<MarketView> {
               ],
             ),
           ),
+          if (strictEmpty && !_expandedNearby && !_favoritesOnly)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: OutlinedButton.icon(
+                onPressed: () => setState(() => _expandedNearby = true),
+                icon: const Icon(Icons.near_me_outlined),
+                label: const Text('Bu ilçede ilan yok — en yakın komşu ilanları göster (40 km)'),
+              ),
+            ),
           Expanded(
             child: RefreshIndicator(
               color: brand,
@@ -216,20 +237,22 @@ class _MarketViewState extends State<MarketView> {
               child: meals.isEmpty
                   ? ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
+                      padding: EdgeInsets.fromLTRB(24, 40, 24, 24 + bottomInset),
                       children: [
                         Icon(Icons.ramen_dining_outlined, size: 48, color: brand.withValues(alpha: 0.45)),
                         const SizedBox(height: 12),
-                        const Text(
-                          'Bu çevrede aktif ilan yok.',
+                        Text(
+                          _favoritesOnly ? 'Henüz favori eklemedin.' : 'Bu çevrede aktif ilan yok.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
                         ),
                         const SizedBox(height: 6),
-                        const Text(
-                          'Başka ilçe seç veya konumunu yenile.',
+                        Text(
+                          _favoritesOnly
+                              ? 'Beğendiğin yemeklerde kalp ikonuna bas.'
+                              : 'Başka ilçe seç veya 40 km komşu aramayı aç.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: inkSoft),
+                          style: const TextStyle(color: inkSoft),
                         ),
                         const SizedBox(height: 16),
                         FilledButton(
@@ -237,14 +260,21 @@ class _MarketViewState extends State<MarketView> {
                           style: FilledButton.styleFrom(backgroundColor: brand),
                           child: const Text('Adres değiştir'),
                         ),
+                        if (!_favoritesOnly && !_expandedNearby) ...[
+                          const SizedBox(height: 8),
+                          OutlinedButton(
+                            onPressed: () => setState(() => _expandedNearby = true),
+                            child: const Text('Komşu ilçeleri göster'),
+                          ),
+                        ],
                       ],
                     )
                   : GridView.builder(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottomInset),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
-                        mainAxisExtent: 292,
+                        mainAxisExtent: 310,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 12,
                       ),
@@ -255,6 +285,8 @@ class _MarketViewState extends State<MarketView> {
                         return MealCard(
                           meal: meal,
                           distanceKm: distance,
+                          favorite: store.isFavorite(meal.id),
+                          onToggleFavorite: () => store.toggleFavorite(meal.id),
                           onOpen: () => showMealDetail(context, store, meal),
                         );
                       },

@@ -4,14 +4,24 @@ import '../models.dart';
 import '../theme.dart';
 
 class MealCard extends StatelessWidget {
-  const MealCard({super.key, required this.meal, required this.distanceKm, required this.onOpen});
+  const MealCard({
+    super.key,
+    required this.meal,
+    required this.distanceKm,
+    required this.onOpen,
+    this.favorite = false,
+    this.onToggleFavorite,
+  });
 
   final Meal meal;
   final double distanceKm;
   final VoidCallback onOpen;
+  final bool favorite;
+  final VoidCallback? onToggleFavorite;
 
   @override
   Widget build(BuildContext context) {
+    final cover = coverById(meal.coverId);
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(22),
@@ -23,29 +33,43 @@ class MealCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                height: 84,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  gradient: LinearGradient(
-                    colors: switch (meal.kind) {
-                      'tatli' => const [Color(0xFFFDE68A), Color(0xFFF59E0B)],
-                      'corba' => const [Color(0xFFBAE6FD), Color(0xFF0284C7)],
-                      'salata' => const [Color(0xFFBBF7D0), Color(0xFF16A34A)],
-                      'borek' || 'manti' || 'simit' => const [Color(0xFFFED7AA), Color(0xFFEA580C)],
-                      'icecek' => const [Color(0xFFA5F3FC), Color(0xFF0891B2)],
-                      'kahvalti' => const [Color(0xFFFBCFE8), Color(0xFFDB2777)],
-                      _ => const [Color(0xFFA7F3D0), Color(0xFF0F766E)],
-                    },
+              Stack(
+                children: [
+                  Container(
+                    height: 84,
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      gradient: LinearGradient(
+                        colors: [Color(cover.colors.first), Color(cover.colors.last)],
+                      ),
+                    ),
+                    alignment: Alignment.bottomLeft,
+                    padding: const EdgeInsets.all(10),
+                    child: Text(
+                      meal.kindLabel,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12),
+                    ),
                   ),
-                ),
-                alignment: Alignment.bottomLeft,
-                padding: const EdgeInsets.all(10),
-                child: Text(
-                  meal.kindLabel,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12),
-                ),
+                  if (onToggleFavorite != null)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Material(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        shape: const CircleBorder(),
+                        child: IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: onToggleFavorite,
+                          icon: Icon(
+                            favorite ? Icons.favorite : Icons.favorite_border,
+                            color: favorite ? Colors.redAccent : brandDeep,
+                            size: 18,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(height: 10),
               Text(
@@ -58,11 +82,13 @@ class MealCard extends StatelessWidget {
               Text(meal.chef, style: const TextStyle(color: inkSoft, fontSize: 13)),
               const SizedBox(height: 2),
               Text(
-                '${meal.placeLabel} · ${distanceKm.toStringAsFixed(1)} km',
+                '${meal.publicPlaceLabel} · ${distanceKm.toStringAsFixed(1)} km',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: inkSoft, fontSize: 12),
               ),
+              if (meal.pickupWindow.isNotEmpty)
+                Text('Gel-al ${meal.pickupWindow}', style: const TextStyle(color: inkSoft, fontSize: 11)),
               const Spacer(),
               Row(
                 children: [

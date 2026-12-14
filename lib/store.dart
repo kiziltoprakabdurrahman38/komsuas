@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'geo.dart';
 import 'location_service.dart';
 import 'models.dart';
 import 'seed.dart';
@@ -17,14 +18,17 @@ class AppStore extends ChangeNotifier {
     required this.browseAddress,
     required this.orderAddress,
     required this.useGpsBrowse,
+    required this.favoriteIds,
   });
 
-  static const _key = 'komsuas_local_v3';
+  static const _key = 'komsuas_local_v4';
   static const depositRate = 0.30;
   static const radiusKm = 20.0;
+  static const nearbyFallbackKm = 40.0;
 
   final List<Meal> meals;
   final List<LocalOrder> orders;
+  final Set<String> favoriteIds;
   double wallet;
   String displayName;
   UserAddress browseAddress;
@@ -36,7 +40,7 @@ class AppStore extends ChangeNotifier {
 
   static Future<AppStore> open() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_key) ?? prefs.getString('komsuas_local_v2');
+    final raw = prefs.getString(_key) ?? prefs.getString('komsuas_local_v3') ?? prefs.getString('komsuas_local_v2');
     late final AppStore store;
     if (raw == null) {
       store = AppStore(
@@ -47,6 +51,7 @@ class AppStore extends ChangeNotifier {
         browseAddress: defaultBrowse,
         orderAddress: null,
         useGpsBrowse: true,
+        favoriteIds: {},
       );
     } else {
       final json = jsonDecode(raw) as Map<String, dynamic>;
@@ -66,6 +71,9 @@ class AppStore extends ChangeNotifier {
             ? UserAddress.fromJson(json['orderAddress'] as Map<String, dynamic>)
             : null,
         useGpsBrowse: json['useGpsBrowse'] as bool? ?? true,
+        favoriteIds: {
+          for (final id in (json['favoriteIds'] as List<dynamic>? ?? const [])) id as String,
+        },
       );
     }
     await store.persist();
@@ -84,6 +92,7 @@ class AppStore extends ChangeNotifier {
         'browseAddress': browseAddress.toJson(),
         'orderAddress': orderAddress?.toJson(),
         'useGpsBrowse': useGpsBrowse,
+        'favoriteIds': favoriteIds.toList(),
       }),
     );
   }
@@ -152,9 +161,50 @@ class AppStore extends ChangeNotifier {
     persist();
   }
 
+  void toggleFavorite(String mealId) {
+    if (favoriteIds.contains(mealId)) {
+      favoriteIds.remove(mealId);
+    } else {
+      favoriteIds.add(mealId);
+    }
+    notifyListeners();
+    persist();
+  }
+
+  bool isFavorite(String mealId) => favoriteIds.contains(mealId);
+
   int get activeListingCount => meals.where((meal) => meal.userAdded && meal.portions > 0).length;
 
-  int get openOrderCount => orders.where((order) => !order.delivered).length;
+  int get openOrderCount =>
+      orders.where((order) => !order.delivered && !order.cancelled).length;
+
+  bool hasUnlockedLocation(String mealId) {
+    return orders.any(
+      (order) =>
+          order.mealId == mealId &&
+          !order.cancelled &&
+          (order.status == 'preparing' || order.status == 'ready' || order.status == 'delivered'),
+    );
+  }
+
+  List<Meal> mealsWithin(double km, {String kind = 'all', String query = '', bool favoritesOnly = false}) {
+    final q = query.trim().toLowerCase();
+    final rows = meals.where((meal) {
+      if (meal.portions <= 0) return false;
+      if (favoritesOnly && !favoriteIds.contains(meal.id)) return false;
+      if (kind != 'all' && meal.kind != kind) return false;
+      if (kmBetween(centerLat, centerLng, meal.lat, meal.lng) > km) return false;
+      if (q.isEmpty) return true;
+      final blob = '${meal.title} ${meal.chef} ${meal.description} ${meal.city} ${meal.district}'.toLowerCase();
+      return blob.contains(q);
+    }).toList();
+    rows.sort((a, b) {
+      final da = kmBetween(centerLat, centerLng, a.lat, a.lng);
+      final db = kmBetween(centerLat, centerLng, b.lat, b.lng);
+      return da.compareTo(db);
+    });
+    return rows;
+  }
 
   String? shareMeal({
     required String title,
@@ -163,6 +213,9 @@ class AppStore extends ChangeNotifier {
     required int portions,
     required String kind,
     required UserAddress address,
+    required String pickupWindow,
+    required String allergens,
+    required String coverId,
   }) {
     final clean = title.trim();
     if (clean.length < 3) return 'Yemek adı en az 3 karakter olmalı.';
@@ -170,6 +223,7 @@ class AppStore extends ChangeNotifier {
     if (address.city.isEmpty || address.district.isEmpty) {
       return 'İl ve ilçe seçmelisin.';
     }
+    if (pickupWindow.trim().isEmpty) return 'Gel-al saat aralığı gerekli.';
     meals.insert(
       0,
       Meal(
@@ -186,6 +240,9 @@ class AppStore extends ChangeNotifier {
         description: description.trim().isEmpty ? 'Evde, taze pişirildi.' : description.trim(),
         kind: kind,
         userAdded: true,
+        pickupWindow: pickupWindow.trim(),
+        allergens: allergens.trim(),
+        coverId: coverId,
       ),
     );
     notifyListeners();
@@ -193,7 +250,6 @@ class AppStore extends ChangeNotifier {
     return null;
   }
 
-  /// Returns `(error, order)`. On success `error` is null and `order` is set.
   (String? error, LocalOrder? order) reserve(
     Meal meal, {
     required UserAddress userAddress,
@@ -207,7 +263,7 @@ class AppStore extends ChangeNotifier {
     final total = meal.price * count;
     final deposit = (total * depositRate * 100).round() / 100;
     if (wallet + 0.001 < deposit) {
-      return ('Kapora için cüzdanda en az ${deposit.toStringAsFixed(0)} ₺ olmalı.', null);
+      return ('INSUFFICIENT_WALLET:${deposit.toStringAsFixed(0)}', null);
     }
     meal.portions -= count;
     wallet -= deposit;
@@ -223,7 +279,7 @@ class AppStore extends ChangeNotifier {
       deposit: deposit,
       cashDue: total - deposit,
       code: code,
-      status: 'reserved',
+      status: 'preparing',
       createdAt: DateTime.now().toIso8601String(),
       userAddressLabel: userAddress.fullLabel,
     );
@@ -233,12 +289,54 @@ class AppStore extends ChangeNotifier {
     return (null, order);
   }
 
+  String? markReady(LocalOrder order) {
+    if (!order.canAdvance) return 'Bu sipariş ilerletilemez.';
+    order.status = 'ready';
+    notifyListeners();
+    persist();
+    return null;
+  }
+
+  String? cancelOrder(LocalOrder order) {
+    if (!order.canCancel) return 'Bu sipariş iptal edilemez.';
+    for (final meal in meals) {
+      if (meal.id == order.mealId) {
+        meal.portions += order.portions;
+        break;
+      }
+    }
+    wallet += order.deposit;
+    order.status = 'cancelled';
+    notifyListeners();
+    persist();
+    return null;
+  }
+
   bool confirmDelivery(LocalOrder order, String entered) {
     if (order.delivered) return true;
+    if (order.cancelled) return false;
     if (entered.trim() != order.code) return false;
     order.status = 'delivered';
     notifyListeners();
     persist();
     return true;
+  }
+
+  String? rateOrder(LocalOrder order, {required int stars, String review = ''}) {
+    if (!order.delivered) return 'Önce teslimatı doğrula.';
+    if (order.rating != null) return 'Bu sipariş zaten puanlandı.';
+    if (stars < 1 || stars > 5) return '1-5 arası yıldız seç.';
+    order.rating = stars;
+    order.review = review.trim();
+    for (final meal in meals) {
+      if (meal.id == order.mealId) {
+        meal.ratingSum += stars;
+        meal.ratingCount += 1;
+        break;
+      }
+    }
+    notifyListeners();
+    persist();
+    return null;
   }
 }
