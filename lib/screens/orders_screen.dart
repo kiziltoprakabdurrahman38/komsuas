@@ -4,8 +4,11 @@ import 'package:flutter/services.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../widgets/chef_profile.dart';
 import '../widgets/live_track.dart';
 import '../widgets/notification_banner.dart';
+import '../widgets/order_messages.dart';
+import '../widgets/wallet_sheet.dart';
 
 class OrdersScreen extends StatelessWidget {
   const OrdersScreen({super.key, required this.store});
@@ -106,6 +109,19 @@ class OrdersScreen extends StatelessWidget {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Teslimat kodu kopyalandı.')),
+    );
+  }
+
+  Future<void> _reorder(BuildContext context, LocalOrder order) async {
+    final (error, created) = await store.reorder(order);
+    if (!context.mounted) return;
+    if (error != null && error.startsWith('INSUFFICIENT_WALLET:')) {
+      final needed = error.split(':').last;
+      await showWalletTopUp(context, store, neededAmount: needed);
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(error ?? (created != null ? 'Tekrar sipariş alındı. Kod: ${created.code}' : 'Tekrar sipariş başarısız.'))),
     );
   }
 
@@ -238,9 +254,17 @@ class OrdersScreen extends StatelessWidget {
                                       ),
                                     ],
                                   ),
-                                  Text('${order.chef} · ${order.portions} porsiyon', style: const TextStyle(color: inkSoft)),
+                                  InkWell(
+                                    onTap: () => showChefProfile(context, store, order.chef),
+                                    child: Text(
+                                      '${order.chef} · ${order.portions} porsiyon',
+                                      style: const TextStyle(color: brandDeep, fontWeight: FontWeight.w700),
+                                    ),
+                                  ),
                                   if (order.userAddressLabel.isNotEmpty)
                                     Text(order.userAddressLabel, style: const TextStyle(color: inkSoft, fontSize: 12)),
+                                  if (order.note.isNotEmpty)
+                                    Text('Not: ${order.note}', style: const TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.w600)),
                                   Text(_when(order.createdAt), style: const TextStyle(color: inkSoft, fontSize: 12)),
                                   const SizedBox(height: 8),
                                   Text('Kapora ${order.deposit.toStringAsFixed(0)} ₺ · Kapıda ${order.cashDue.toStringAsFixed(0)} ₺'),
@@ -266,6 +290,10 @@ class OrdersScreen extends StatelessWidget {
                                     const SizedBox(height: 10),
                                     LivePickupTrack(meal: meal, height: 200),
                                   ],
+                                  if (!order.cancelled) ...[
+                                    const SizedBox(height: 10),
+                                    OrderQuickChat(store: store, order: order, fromCook: false),
+                                  ],
                                   const SizedBox(height: 8),
                                   Wrap(
                                     spacing: 8,
@@ -280,6 +308,11 @@ class OrdersScreen extends StatelessWidget {
                                         TextButton(
                                           onPressed: () => _cancel(context, order),
                                           child: const Text('İptal / kapora iadesi'),
+                                        ),
+                                      if (order.delivered)
+                                        FilledButton.tonal(
+                                          onPressed: () => _reorder(context, order),
+                                          child: const Text('Tekrar Sipariş Ver'),
                                         ),
                                       if (order.canRate)
                                         FilledButton(

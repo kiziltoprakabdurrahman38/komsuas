@@ -10,6 +10,18 @@ import 'models.dart';
 import 'notification_service.dart';
 import 'seed.dart';
 
+class KitchenEarnings {
+  const KitchenEarnings({
+    required this.earned,
+    required this.pendingDeposit,
+    required this.cashAtDoor,
+  });
+
+  final double earned;
+  final double pendingDeposit;
+  final double cashAtDoor;
+}
+
 class AppStore extends ChangeNotifier {
   AppStore({
     required this.meals,
@@ -23,7 +35,7 @@ class AppStore extends ChangeNotifier {
     required this.notifications,
   });
 
-  static const _key = 'komsuas_local_v5';
+  static const _key = 'komsuas_local_v6';
   static const depositRate = 0.30;
   static const radiusKm = 20.0;
   static const nearbyFallbackKm = 40.0;
@@ -47,9 +59,26 @@ class AppStore extends ChangeNotifier {
 
   List<Meal> get cookListings => meals.where((meal) => meal.userAdded).toList();
 
+  List<Meal> get favoriteMeals => meals.where((meal) => favoriteIds.contains(meal.id)).toList();
+
+  KitchenEarnings get kitchenEarnings {
+    final cook = cookOrders();
+    var earned = 0.0;
+    var pendingDeposit = 0.0;
+    var cashAtDoor = 0.0;
+    for (final order in cook) {
+      if (order.delivered) {
+        earned += order.total;
+      } else if (!order.cancelled) {
+        pendingDeposit += order.deposit;
+        cashAtDoor += order.cashDue;
+      }
+    }
+    return KitchenEarnings(earned: earned, pendingDeposit: pendingDeposit, cashAtDoor: cashAtDoor);
+  }
+
   List<LocalOrder> cookOrders({String status = 'all'}) {
     final ids = cookListings.map((meal) => meal.id).toSet();
-    // Demo: own listings first; if none, surface all orders so Mutfak is usable.
     final rows = orders.where((order) {
       if (ids.isEmpty) return true;
       return ids.contains(order.mealId) || order.chef == displayName;
@@ -61,6 +90,7 @@ class AppStore extends ChangeNotifier {
   static Future<AppStore> open() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key) ??
+        prefs.getString('komsuas_local_v5') ??
         prefs.getString('komsuas_local_v4') ??
         prefs.getString('komsuas_local_v3') ??
         prefs.getString('komsuas_local_v2');
@@ -247,7 +277,7 @@ class AppStore extends ChangeNotifier {
 
   bool isFavorite(String mealId) => favoriteIds.contains(mealId);
 
-  int get activeListingCount => meals.where((meal) => meal.userAdded && meal.portions > 0).length;
+  int get activeListingCount => meals.where((meal) => meal.userAdded && meal.isLive).length;
 
   int get openOrderCount =>
       orders.where((order) => !order.delivered && !order.cancelled).length;
@@ -268,15 +298,49 @@ class AppStore extends ChangeNotifier {
     return null;
   }
 
+  List<Meal> mealsByChef(String chefName) {
+    return meals.where((meal) => meal.chef == chefName && meal.isLive).toList();
+  }
+
+  ChefProfile chefProfile(String chefName) {
+    final chefMeals = meals.where((meal) => meal.chef == chefName).toList();
+    final reviews = orders
+        .where((order) => order.chef == chefName && order.delivered && order.rating != null)
+        .toList();
+    final completed = orders.where((order) => order.chef == chefName && order.delivered).length;
+    var sum = 0.0;
+    var count = 0;
+    for (final meal in chefMeals) {
+      sum += meal.ratingSum;
+      count += meal.ratingCount;
+    }
+    final avg = count == 0 ? null : sum / count;
+    final badges = <String>[];
+    if (avg != null && avg >= 4.5 && count >= 2) badges.add('Yüksek Puanlı Mutfak');
+    if (completed >= 3) badges.add('Hızlı Teslimat');
+    if (chefMeals.any((meal) => meal.userAdded)) badges.add('Komşu Mutfağı');
+    return ChefProfile(
+      name: chefName,
+      meals: chefMeals.where((meal) => meal.isLive).toList(),
+      reviews: reviews,
+      completedOrders: completed,
+      ratingAverage: avg,
+      ratingCount: count,
+      badges: badges,
+    );
+  }
+
   List<Meal> mealsWithin(double km, {String kind = 'all', String query = '', bool favoritesOnly = false}) {
     final q = query.trim().toLowerCase();
     final rows = meals.where((meal) {
-      if (meal.portions <= 0) return false;
+      if (!meal.isLive) return false;
       if (favoritesOnly && !favoriteIds.contains(meal.id)) return false;
       if (kind != 'all' && meal.kind != kind) return false;
       if (kmBetween(centerLat, centerLng, meal.lat, meal.lng) > km) return false;
       if (q.isEmpty) return true;
-      final blob = '${meal.title} ${meal.chef} ${meal.description} ${meal.city} ${meal.district}'.toLowerCase();
+      final blob =
+          '${meal.title} ${meal.chef} ${meal.description} ${meal.city} ${meal.district} ${meal.tags.join(' ')} ${meal.allergens}'
+              .toLowerCase();
       return blob.contains(q);
     }).toList();
     rows.sort((a, b) {
@@ -298,6 +362,7 @@ class AppStore extends ChangeNotifier {
     required String allergens,
     required String coverId,
     String coverPath = '',
+    List<String> tags = const [],
   }) {
     final clean = title.trim();
     if (clean.length < 3) return 'Yemek adı en az 3 karakter olmalı.';
@@ -326,6 +391,7 @@ class AppStore extends ChangeNotifier {
         allergens: allergens.trim(),
         coverId: coverId,
         coverPath: coverPath,
+        tags: [...tags],
       ),
     );
     notifyListeners();
@@ -337,6 +403,36 @@ class AppStore extends ChangeNotifier {
     if (!meal.userAdded) return 'Yalnızca kendi ilanlarını düzenleyebilirsin.';
     if (portions < 0) return 'Porsiyon negatif olamaz.';
     meal.portions = portions;
+    if (portions > 0) meal.paused = false;
+    notifyListeners();
+    persist();
+    return null;
+  }
+
+  String? setListingPaused(Meal meal, bool paused) {
+    if (!meal.userAdded) return 'Yalnızca kendi ilanlarını düzenleyebilirsin.';
+    meal.paused = paused;
+    notifyListeners();
+    persist();
+    return null;
+  }
+
+  String? reactivateListing(
+    Meal meal, {
+    required int portions,
+    String? pickupWindow,
+    List<String>? tags,
+    String? allergens,
+  }) {
+    if (!meal.userAdded) return 'Yalnızca kendi ilanlarını düzenleyebilirsin.';
+    if (portions <= 0) return 'Porsiyon sıfırdan büyük olmalı.';
+    meal.portions = portions;
+    meal.paused = false;
+    if (pickupWindow != null && pickupWindow.trim().isNotEmpty) {
+      meal.pickupWindow = pickupWindow.trim();
+    }
+    if (tags != null) meal.tags = [...tags];
+    if (allergens != null) meal.allergens = allergens.trim();
     notifyListeners();
     persist();
     return null;
@@ -346,8 +442,10 @@ class AppStore extends ChangeNotifier {
     Meal meal, {
     required UserAddress userAddress,
     int count = 1,
+    String note = '',
   }) async {
     if (count < 1) return ('En az 1 porsiyon seçmelisin.', null);
+    if (!meal.isLive) return ('Bu ilan şu an yayında değil.', null);
     if (meal.portions < count) return ('Yeterli porsiyon kalmadı.', null);
     if (userAddress.city.isEmpty || userAddress.district.isEmpty) {
       return ('Sipariş için adresini seçmelisin.', null);
@@ -374,6 +472,7 @@ class AppStore extends ChangeNotifier {
       status: 'preparing',
       createdAt: DateTime.now().toIso8601String(),
       userAddressLabel: userAddress.fullLabel,
+      note: note.trim(),
     );
     orders.insert(0, order);
     await _pushNotice(
@@ -385,6 +484,44 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
     persist();
     return (null, order);
+  }
+
+  Future<(String? error, LocalOrder? order)> reorder(LocalOrder previous, {int? count}) async {
+    final meal = mealById(previous.mealId);
+    if (meal == null) return ('Bu yemek artık listede yok.', null);
+    final address = orderAddress;
+    if (address == null || address.city.isEmpty) {
+      return ('Tekrar sipariş için kayıtlı adres gerekli.', null);
+    }
+    return reserve(
+      meal,
+      userAddress: address,
+      count: count ?? previous.portions,
+      note: previous.note,
+    );
+  }
+
+  Future<String?> addOrderMessage(LocalOrder order, String text, {required bool fromCook}) async {
+    if (!order.canMessage) return 'Bu siparişe mesaj eklenemez.';
+    final clean = text.trim();
+    if (clean.isEmpty) return 'Mesaj boş olamaz.';
+    order.messages.add(
+      OrderMessage(
+        id: 'm${DateTime.now().millisecondsSinceEpoch}',
+        text: clean,
+        fromCook: fromCook,
+        createdAt: DateTime.now().toIso8601String(),
+      ),
+    );
+    await _pushNotice(
+      title: fromCook ? 'Aşçıdan mesaj' : 'Müşteriden mesaj',
+      body: clean,
+      kind: 'order_message',
+      orderId: order.id,
+    );
+    notifyListeners();
+    persist();
+    return null;
   }
 
   Future<String?> markReady(LocalOrder order) async {

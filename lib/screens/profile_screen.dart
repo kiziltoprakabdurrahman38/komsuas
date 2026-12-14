@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../geo.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../widgets/meal_detail.dart';
 import '../widgets/notification_banner.dart';
 import '../widgets/notifications_sheet.dart';
 import '../widgets/wallet_sheet.dart';
@@ -163,6 +165,26 @@ class ProfileScreen extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => showNotificationsSheet(context, store),
               ),
+              const SizedBox(height: 16),
+              Text('Favorilerim (${store.favoriteMeals.length})', style: brandTitle(context).copyWith(fontSize: 22)),
+              const SizedBox(height: 8),
+              if (store.favoriteMeals.isEmpty)
+                const Text('Kalp ikonuyla favori ekle; burada hızlıca bulursun.', style: TextStyle(color: inkSoft))
+              else
+                ...store.favoriteMeals.take(8).map((meal) {
+                  final km = kmBetween(store.centerLat, store.centerLng, meal.lat, meal.lng);
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      tileColor: Colors.white,
+                      title: Text(meal.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text('${meal.chef} · ${km.toStringAsFixed(1)} km · Gel-al ${meal.pickupWindow}'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => showMealDetail(context, store, meal),
+                    ),
+                  );
+                }),
               const SizedBox(height: 16),
               const Text(
                 'Bakiye, ilanlar ve siparişler yalnızca bu cihazda saklanır. Uygulama kapanıp açılsa da durur.',

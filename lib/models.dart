@@ -1,5 +1,22 @@
 import 'categories.dart';
 
+const dietTagOptions = <String>[
+  'Vejetaryen',
+  'Glutensiz',
+  'Acılı',
+  'Kuruyemiş İçerir',
+];
+
+const customerQuickMessages = <String>[
+  "Yola çıktım, 10 dk'ya kapıdayım",
+  'Kapının önündeyim',
+];
+
+const cookQuickMessages = <String>[
+  'Yemeğiniz hazır, teslim alabilirsiniz',
+  'Biraz gecikebilir, 10 dk içinde hazır',
+];
+
 class Meal {
   Meal({
     required this.id,
@@ -21,7 +38,9 @@ class Meal {
     this.coverPath = '',
     this.ratingSum = 0,
     this.ratingCount = 0,
-  });
+    List<String>? tags,
+    this.paused = false,
+  }) : tags = tags ?? <String>[];
 
   final String id;
   final String title;
@@ -36,14 +55,17 @@ class Meal {
   final String description;
   final String kind;
   final bool userAdded;
-  final String pickupWindow;
-  final String allergens;
+  String pickupWindow;
+  String allergens;
   final String coverId;
-  final String coverPath;
+  String coverPath;
   double ratingSum;
   int ratingCount;
+  List<String> tags;
+  bool paused;
 
   bool get hasCustomCover => coverPath.trim().isNotEmpty;
+  bool get isLive => !paused && portions > 0;
 
   String get kindLabel => categoryLabel(kind);
 
@@ -76,6 +98,8 @@ class Meal {
         'coverPath': coverPath,
         'ratingSum': ratingSum,
         'ratingCount': ratingCount,
+        'tags': tags,
+        'paused': paused,
       };
 
   factory Meal.fromJson(Map<String, dynamic> json) {
@@ -99,6 +123,10 @@ class Meal {
       coverPath: json['coverPath'] as String? ?? '',
       ratingSum: (json['ratingSum'] as num?)?.toDouble() ?? 0,
       ratingCount: (json['ratingCount'] as num?)?.toInt() ?? 0,
+      tags: [
+        for (final tag in (json['tags'] as List<dynamic>? ?? const [])) tag as String,
+      ],
+      paused: json['paused'] as bool? ?? false,
     );
   }
 
@@ -194,6 +222,36 @@ class UserAddress {
   }
 }
 
+class OrderMessage {
+  OrderMessage({
+    required this.id,
+    required this.text,
+    required this.fromCook,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String text;
+  final bool fromCook;
+  final String createdAt;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'text': text,
+        'fromCook': fromCook,
+        'createdAt': createdAt,
+      };
+
+  factory OrderMessage.fromJson(Map<String, dynamic> json) {
+    return OrderMessage(
+      id: json['id'] as String,
+      text: json['text'] as String,
+      fromCook: json['fromCook'] as bool? ?? false,
+      createdAt: json['createdAt'] as String? ?? DateTime.now().toIso8601String(),
+    );
+  }
+}
+
 /// preparing → ready → delivered | cancelled
 class LocalOrder {
   LocalOrder({
@@ -211,7 +269,9 @@ class LocalOrder {
     this.userAddressLabel = '',
     this.rating,
     this.review = '',
-  });
+    this.note = '',
+    List<OrderMessage>? messages,
+  }) : messages = messages ?? <OrderMessage>[];
 
   final String id;
   final String mealId;
@@ -227,6 +287,8 @@ class LocalOrder {
   final String userAddressLabel;
   int? rating;
   String review;
+  final String note;
+  final List<OrderMessage> messages;
 
   bool get delivered => status == 'delivered';
   bool get cancelled => status == 'cancelled';
@@ -234,6 +296,7 @@ class LocalOrder {
   bool get canAdvance => status == 'preparing' || status == 'reserved';
   bool get awaitingPickup => status == 'ready';
   bool get canRate => delivered && rating == null;
+  bool get canMessage => !cancelled && !delivered;
 
   String get statusLabel {
     switch (status) {
@@ -265,6 +328,8 @@ class LocalOrder {
         'userAddressLabel': userAddressLabel,
         'rating': rating,
         'review': review,
+        'note': note,
+        'messages': messages.map((item) => item.toJson()).toList(),
       };
 
   factory LocalOrder.fromJson(Map<String, dynamic> json) {
@@ -285,6 +350,11 @@ class LocalOrder {
       userAddressLabel: json['userAddressLabel'] as String? ?? '',
       rating: (json['rating'] as num?)?.toInt(),
       review: json['review'] as String? ?? '',
+      note: json['note'] as String? ?? '',
+      messages: [
+        for (final item in (json['messages'] as List<dynamic>? ?? const []))
+          OrderMessage.fromJson(item as Map<String, dynamic>),
+      ],
     );
   }
 }
@@ -354,4 +424,24 @@ class AppNotification {
       orderId: json['orderId'] as String?,
     );
   }
+}
+
+class ChefProfile {
+  ChefProfile({
+    required this.name,
+    required this.meals,
+    required this.reviews,
+    required this.completedOrders,
+    required this.ratingAverage,
+    required this.ratingCount,
+    required this.badges,
+  });
+
+  final String name;
+  final List<Meal> meals;
+  final List<LocalOrder> reviews;
+  final int completedOrders;
+  final double? ratingAverage;
+  final int ratingCount;
+  final List<String> badges;
 }

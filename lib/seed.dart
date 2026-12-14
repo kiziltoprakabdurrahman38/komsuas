@@ -22,6 +22,9 @@ List<Meal> seedMeals() => [
         neighborhood: 'Moda',
         description: 'Taze çanak enginar, dereotu, taze bakla ve halis sızma zeytinyağı ile pişti.',
         kind: 'ana',
+        tags: const ['Vejetaryen', 'Glutensiz'],
+        allergens: 'Yok',
+        pickupWindow: '18:30 - 21:00',
       ),
       Meal(
         id: 'm2',
@@ -36,6 +39,9 @@ List<Meal> seedMeals() => [
         neighborhood: 'Ortaköy',
         description: 'Közlenmiş patlıcanlı kaşarlı beğendi yatağında lokum gibi yumuşacık dana kuşbaşı.',
         kind: 'ana',
+        tags: const ['Acılı'],
+        allergens: 'Süt ürünü içerir',
+        pickupWindow: '18:00 - 20:30',
       ),
       Meal(
         id: 'm3',
@@ -50,6 +56,9 @@ List<Meal> seedMeals() => [
         neighborhood: 'Çengelköy',
         description: 'Çıtır çıtır kat kat açılmış, dana kıymalı nefis Boşnak mantısı, yoğurt ve sosuyla.',
         kind: 'manti',
+        tags: const ['Kuruyemiş İçerir'],
+        allergens: 'Glüten, ceviz',
+        pickupWindow: '19:00 - 21:00',
       ),
       Meal(
         id: 'm4',

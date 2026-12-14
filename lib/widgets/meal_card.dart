@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../cover_image.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'diet_tags.dart';
 
 class MealCard extends StatelessWidget {
   const MealCard({
@@ -12,6 +13,7 @@ class MealCard extends StatelessWidget {
     required this.onOpen,
     this.favorite = false,
     this.onToggleFavorite,
+    this.onChefTap,
   });
 
   final Meal meal;
@@ -19,6 +21,7 @@ class MealCard extends StatelessWidget {
   final VoidCallback onOpen;
   final bool favorite;
   final VoidCallback? onToggleFavorite;
+  final VoidCallback? onChefTap;
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +67,18 @@ class MealCard extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, height: 1.2),
               ),
               const SizedBox(height: 4),
-              Text(meal.chef, style: const TextStyle(color: inkSoft, fontSize: 13)),
+              InkWell(
+                onTap: onChefTap,
+                child: Text(
+                  meal.chef,
+                  style: TextStyle(
+                    color: onChefTap != null ? brandDeep : inkSoft,
+                    fontSize: 13,
+                    fontWeight: onChefTap != null ? FontWeight.w700 : FontWeight.w400,
+                    decoration: onChefTap != null ? TextDecoration.underline : null,
+                  ),
+                ),
+              ),
               const SizedBox(height: 2),
               Text(
                 '${meal.publicPlaceLabel} · ${distanceKm.toStringAsFixed(1)} km',
@@ -73,7 +87,9 @@ class MealCard extends StatelessWidget {
                 style: const TextStyle(color: inkSoft, fontSize: 12),
               ),
               if (meal.pickupWindow.isNotEmpty)
-                Text('Gel-al ${meal.pickupWindow}', style: const TextStyle(color: inkSoft, fontSize: 11)),
+                Text('Gel-al ${meal.pickupWindow}', style: const TextStyle(color: inkSoft, fontSize: 11, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              DietTagWrap(tags: meal.tags, allergens: meal.allergens, compact: true),
               const Spacer(),
               Row(
                 children: [

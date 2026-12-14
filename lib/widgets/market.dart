@@ -7,6 +7,7 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'address_picker.dart';
+import 'chef_profile.dart';
 import 'meal_card.dart';
 import 'meal_detail.dart';
 import 'notification_banner.dart';
@@ -300,6 +301,7 @@ class _MarketViewState extends State<MarketView> {
                           distanceKm: distance,
                           favorite: store.isFavorite(meal.id),
                           onToggleFavorite: () => store.toggleFavorite(meal.id),
+                          onChefTap: () => showChefProfile(context, store, meal.chef),
                           onOpen: () => showMealDetail(context, store, meal),
                         );
                       },

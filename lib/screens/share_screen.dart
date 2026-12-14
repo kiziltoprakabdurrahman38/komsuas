@@ -7,6 +7,7 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/address_picker.dart';
+import '../widgets/diet_tags.dart';
 
 class ShareScreen extends StatefulWidget {
   const ShareScreen({super.key, required this.store});
@@ -27,6 +28,7 @@ class _ShareScreenState extends State<ShareScreen> {
   String _coverId = 'ev';
   String? _coverPath;
   String _pickupWindow = '18:00 - 20:30';
+  final Set<String> _tags = {};
   UserAddress? _address;
   bool _picking = false;
 
@@ -100,6 +102,7 @@ class _ShareScreenState extends State<ShareScreen> {
       allergens: _allergens.text,
       coverId: _coverId,
       coverPath: _coverPath ?? '',
+      tags: _tags.toList(),
     );
     if (error != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
@@ -113,6 +116,7 @@ class _ShareScreenState extends State<ShareScreen> {
       _coverId = 'ev';
       _coverPath = null;
       _pickupWindow = '18:00 - 20:30';
+      _tags.clear();
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('İlan cihazına kaydedildi. Mutfak panelinden yönetebilirsin.')),
@@ -215,6 +219,17 @@ class _ShareScreenState extends State<ShareScreen> {
               labelText: 'İçindekiler / alerjen uyarısı',
               hintText: 'Örn: glüten, süt, ceviz',
             ),
+          ),
+          const SizedBox(height: 10),
+          const Text('Beslenme / alerjen etiketleri', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          DietTagPicker(
+            selected: _tags,
+            onChanged: (value) => setState(() {
+              _tags
+                ..clear()
+                ..addAll(value);
+            }),
           ),
           TextField(controller: _price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Porsiyon fiyatı (₺)')),
           TextField(controller: _portions, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Porsiyon')),

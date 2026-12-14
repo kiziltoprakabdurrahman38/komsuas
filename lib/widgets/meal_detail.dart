@@ -7,6 +7,8 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'address_picker.dart';
+import 'chef_profile.dart';
+import 'diet_tags.dart';
 import 'directions.dart';
 import 'live_track.dart';
 import 'meal_map.dart';
@@ -82,10 +84,17 @@ class MealDetailView extends StatefulWidget {
 
 class _MealDetailViewState extends State<MealDetailView> {
   int _count = 1;
+  final _note = TextEditingController();
 
   Meal get meal => widget.meal;
   AppStore get store => widget.store;
   bool get unlocked => store.hasUnlockedLocation(meal.id);
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
 
   Future<void> _reserve() async {
     final address = await showAddressPicker(
@@ -94,7 +103,12 @@ class _MealDetailViewState extends State<MealDetailView> {
       initial: store.orderAddress ?? (store.browseAddress.fromGps ? null : store.browseAddress),
     );
     if (address == null || !mounted) return;
-    final (error, order) = await store.reserve(meal, userAddress: address, count: _count);
+    final (error, order) = await store.reserve(
+      meal,
+      userAddress: address,
+      count: _count,
+      note: _note.text,
+    );
     if (!mounted) return;
     if (error != null || order == null) {
       if (error != null && error.startsWith('INSUFFICIENT_WALLET:')) {
@@ -244,10 +258,8 @@ class _MealDetailViewState extends State<MealDetailView> {
         ),
         const SizedBox(height: 12),
         Text(meal.description, style: const TextStyle(height: 1.4, color: ink)),
-        if (meal.allergens.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text('Alerjen: ${meal.allergens}', style: const TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.w600)),
-        ],
+        const SizedBox(height: 8),
+        DietTagWrap(tags: meal.tags, allergens: meal.allergens),
         const SizedBox(height: 12),
         if (unlocked) ...[
           LivePickupTrack(meal: meal, height: 220),
@@ -295,10 +307,24 @@ class _MealDetailViewState extends State<MealDetailView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(meal.chef, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        InkWell(
+          onTap: () => showChefProfile(context, store, meal.chef),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  meal.chef,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: brandDeep),
+                ),
+              ),
+              const Text('Aşçı profili', style: TextStyle(color: brand, fontWeight: FontWeight.w700, fontSize: 12)),
+              const Icon(Icons.chevron_right, color: brand, size: 18),
+            ],
+          ),
+        ),
         const SizedBox(height: 4),
         Text(meal.publicPlaceLabel, style: const TextStyle(color: inkSoft)),
-        Text('Gel-al: ${meal.pickupWindow}', style: const TextStyle(color: inkSoft)),
+        Text('Gel-al: ${meal.pickupWindow}', style: const TextStyle(color: inkSoft, fontWeight: FontWeight.w700)),
         if (rating != null)
           Text('★ ${rating.toStringAsFixed(1)} (${meal.ratingCount})', style: const TextStyle(color: brandDeep, fontWeight: FontWeight.w700)),
         const SizedBox(height: 12),
@@ -307,7 +333,7 @@ class _MealDetailViewState extends State<MealDetailView> {
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: brandDeep),
         ),
         const SizedBox(height: 12),
-        if (meal.portions > 0) ...[
+        if (meal.isLive) ...[
           const Text('Porsiyon', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           Row(
@@ -329,11 +355,20 @@ class _MealDetailViewState extends State<MealDetailView> {
             ],
           ),
           const SizedBox(height: 10),
+          TextField(
+            controller: _note,
+            decoration: const InputDecoration(
+              labelText: 'Sipariş notu (isteğe bağlı)',
+              hintText: 'Örn: soğansız, az acılı, çatal gerekmez',
+            ),
+            maxLines: 2,
+          ),
+          const SizedBox(height: 10),
           Text('Kapora %30: ${deposit.toStringAsFixed(0)} ₺', style: const TextStyle(color: inkSoft)),
           Text('Kapıda ödeme: ${cash.toStringAsFixed(0)} ₺', style: const TextStyle(color: inkSoft)),
           Text('Toplam: ${(meal.price * _count).toStringAsFixed(0)} ₺', style: const TextStyle(fontWeight: FontWeight.w700)),
         ] else
-          const Text('Porsiyon tükendi', style: TextStyle(color: inkSoft)),
+          const Text('İlan yayında değil veya porsiyon tükendi', style: TextStyle(color: inkSoft)),
         const SizedBox(height: 16),
         SizedBox(
           width: double.infinity,
@@ -353,7 +388,7 @@ class _MealDetailViewState extends State<MealDetailView> {
         SizedBox(
           width: double.infinity,
           child: FilledButton(
-            onPressed: meal.portions <= 0 ? null : _reserve,
+            onPressed: meal.isLive ? _reserve : null,
             style: FilledButton.styleFrom(backgroundColor: brand, minimumSize: const Size.fromHeight(48)),
             child: Text(_count > 1 ? '$_count Porsiyon Rezerve Et' : 'Şimdi Rezerve Et'),
           ),
