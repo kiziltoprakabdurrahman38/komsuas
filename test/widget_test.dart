@@ -23,6 +23,8 @@ void main() {
       expect(meal.neighborhood.isNotEmpty, isTrue);
       expect(meal.hasAssetCover, isTrue);
       expect(meal.coverAsset.startsWith('assets/meals/'), isTrue);
+      expect(meal.pickupExpired, isFalse);
+      expect(meal.isOrderable, isTrue);
     }
     expect(meals.where((m) => m.city == 'Kayseri').length, greaterThanOrEqualTo(10));
   });

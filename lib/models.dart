@@ -125,8 +125,10 @@ class Meal {
   bool paused;
 
   bool get hasCustomCover => coverPath.trim().isNotEmpty;
-  bool get hasAssetCover => coverAsset.trim().isNotEmpty;
+  bool get hasAssetCover => coverAsset.trim().startsWith('assets/');
   bool get hasNetworkCover => coverImageUrl.trim().isNotEmpty;
+  /// Bundled meal photo path (alias for coverAsset).
+  String get imageAsset => coverAsset;
   bool get isLive => !paused && portions > 0;
   bool get pickupExpired => pickupWindowExpired(pickupWindow);
   bool get isOrderable => isLive && !pickupExpired;

@@ -62,102 +62,81 @@ class MealCoverVisual extends StatelessWidget {
           ),
         );
 
-    final image = _resolveImage(cover, content);
     return ClipRRect(
       borderRadius: radius,
       child: SizedBox(
         height: height,
         width: double.infinity,
-        child: image,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _photoLayer(cover),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.transparent, Colors.black.withValues(alpha: 0.40)],
+                ),
+              ),
+            ),
+            content,
+          ],
+        ),
       ),
     );
   }
 
-  Widget _resolveImage(MealCover cover, Widget content) {
-    if (meal.hasCustomCover) {
-      final file = File(meal.coverPath);
+  Widget _photoLayer(MealCover cover) {
+    // Kullanıcı galeri/kamera kapak yolu
+    final custom = meal.coverPath.trim();
+    if (custom.isNotEmpty) {
+      final file = File(custom);
       if (file.existsSync()) {
-        return _framed(
-          Image.file(
-            file,
-            fit: BoxFit.cover,
-            filterQuality: FilterQuality.high,
-            gaplessPlayback: true,
-            errorBuilder: (_, _, _) => _assetOrNetworkOrGradient(cover, content),
-          ),
-          content,
+        return Image.file(
+          file,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.high,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => _bundledOrGradient(cover),
         );
       }
     }
-    return _assetOrNetworkOrGradient(cover, content);
+    return _bundledOrGradient(cover);
   }
 
-  Widget _assetOrNetworkOrGradient(MealCover cover, Widget content) {
-    if (meal.hasAssetCover) {
-      return _framed(
-        Image.asset(
-          meal.coverAsset,
-          fit: BoxFit.cover,
-          filterQuality: FilterQuality.high,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) {
-            if (meal.hasNetworkCover) {
-              return Image.network(
-                meal.coverImageUrl,
-                fit: BoxFit.cover,
-                filterQuality: FilterQuality.high,
-                gaplessPlayback: true,
-                errorBuilder: (_, _, _) => _gradient(cover, content),
-              );
-            }
-            return _gradient(cover, content);
-          },
-        ),
-        content,
+  Widget _bundledOrGradient(MealCover cover) {
+    final asset = meal.coverAsset.trim().isNotEmpty
+        ? meal.coverAsset.trim()
+        : meal.coverPath.trim();
+    if (asset.startsWith('assets/meals/')) {
+      return Image.asset(
+        asset,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.high,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _gradient(cover),
       );
     }
-    if (meal.hasNetworkCover) {
-      return _framed(
-        Image.network(
-          meal.coverImageUrl,
-          fit: BoxFit.cover,
-          filterQuality: FilterQuality.high,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => _gradient(cover, content),
-        ),
-        content,
+    if (asset.startsWith('assets/')) {
+      return Image.asset(
+        asset,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.high,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _gradient(cover),
       );
     }
-    return _gradient(cover, content);
+    return _gradient(cover);
   }
 
-  Widget _framed(Widget image, Widget content) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        image,
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Colors.black.withValues(alpha: 0.45)],
-            ),
-          ),
-        ),
-        content,
-      ],
-    );
-  }
-
-  Widget _gradient(MealCover cover, Widget content) {
+  Widget _gradient(MealCover cover) {
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [Color(cover.colors.first), Color(cover.colors.last)],
         ),
       ),
-      child: content,
     );
   }
 }
@@ -178,6 +157,20 @@ class CoverPreviewBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final cover = coverById(coverId);
     final path = coverPath?.trim() ?? '';
+    if (path.startsWith('assets/')) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Image.asset(
+          path,
+          height: height,
+          width: double.infinity,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.high,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => _fallback(cover),
+        ),
+      );
+    }
     if (path.isNotEmpty) {
       final file = File(path);
       if (file.existsSync()) {

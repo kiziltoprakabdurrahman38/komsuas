@@ -48,7 +48,7 @@ class AppStore extends ChangeNotifier {
     this.avatarPath = '',
   });
 
-  static const _key = 'komsuas_local_v9';
+  static const _key = 'komsuas_local_v10';
   static const depositRate = 0.30;
   static const radiusKm = 20.0;
   static const nearbyFallbackKm = 40.0;
@@ -141,15 +141,9 @@ class AppStore extends ChangeNotifier {
 
   static Future<AppStore> open() async {
     final prefs = await SharedPreferences.getInstance();
-    // v9: yeni seed (28+ gerçek yemek). Eski v8 önbelleği bilinçli olarak
-    // okunmaz; aksi halde eski ilan listesi yeni vitrini gizler.
-    final raw = prefs.getString(_key) ??
-        prefs.getString('komsuas_local_v7') ??
-        prefs.getString('komsuas_local_v6') ??
-        prefs.getString('komsuas_local_v5') ??
-        prefs.getString('komsuas_local_v4') ??
-        prefs.getString('komsuas_local_v3') ??
-        prefs.getString('komsuas_local_v2');
+    // v10: doğrulanmış asset fotoğraflar + dinamik aktif gel-al pencereleri.
+    // Eski v8/v9 önbelleği bilinçli olarak okunmaz (eski saatler/görseller).
+    final raw = prefs.getString(_key);
     late final AppStore store;
     if (raw == null) {
       store = AppStore(
