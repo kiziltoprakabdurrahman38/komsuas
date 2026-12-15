@@ -6,6 +6,7 @@ import '../cover_image.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../widgets/address_picker.dart';
 import '../widgets/diet_tags.dart';
 import '../widgets/notification_banner.dart';
 import '../widgets/order_messages.dart';
@@ -123,6 +124,7 @@ class _ListingsPane extends StatelessWidget {
     '18:00 - 20:30',
     '18:30 - 21:00',
     '19:00 - 21:00',
+    '22:00 - 01:00',
   ];
 
   Future<void> _editFull(BuildContext context, Meal meal) async {
@@ -137,19 +139,29 @@ class _ListingsPane extends StatelessWidget {
     var coverPath = meal.coverPath;
     final tags = {...meal.tags};
     var picking = false;
+    var address = UserAddress(
+      city: meal.city,
+      district: meal.district,
+      neighborhood: meal.neighborhood,
+      lat: meal.lat,
+      lng: meal.lng,
+    );
 
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setDialog) {
-            return AlertDialog(
-              title: const Text('İlanı düzenle'),
-              content: SizedBox(
-                width: 420,
-                child: SingleChildScrollView(
-                  child: Padding(
-                    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+            final inset = MediaQuery.viewInsetsOf(context).bottom;
+            return AnimatedPadding(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              padding: EdgeInsets.only(bottom: inset),
+              child: AlertDialog(
+                title: const Text('İlanı düzenle'),
+                content: SizedBox(
+                  width: 420,
+                  child: SingleChildScrollView(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -203,6 +215,24 @@ class _ListingsPane extends StatelessWidget {
                         const SizedBox(height: 10),
                         Align(
                           alignment: Alignment.centerLeft,
+                          child: Text(address.fullLabel, style: const TextStyle(color: inkSoft, fontSize: 12)),
+                        ),
+                        const SizedBox(height: 6),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final selected = await showAddressPicker(
+                              context,
+                              mode: AddressPickerMode.share,
+                              initial: address,
+                            );
+                            if (selected != null) setDialog(() => address = selected);
+                          },
+                          icon: const Icon(Icons.place_outlined),
+                          label: const Text('Konum / mahalle güncelle'),
+                        ),
+                        const SizedBox(height: 10),
+                        Align(
+                          alignment: Alignment.centerLeft,
                           child: Text('Kapak', style: Theme.of(context).textTheme.labelLarge),
                         ),
                         const SizedBox(height: 6),
@@ -232,9 +262,7 @@ class _ListingsPane extends StatelessWidget {
                                       final path = await pickAndPersistCover(ImageSource.gallery);
                                       setDialog(() => picking = false);
                                       if (path != null) {
-                                        setDialog(() {
-                                          coverPath = path;
-                                        });
+                                        setDialog(() => coverPath = path);
                                       }
                                     },
                               icon: const Icon(Icons.photo_library_outlined),
@@ -249,9 +277,7 @@ class _ListingsPane extends StatelessWidget {
                                       final path = await pickAndPersistCover(ImageSource.camera);
                                       setDialog(() => picking = false);
                                       if (path != null) {
-                                        setDialog(() {
-                                          coverPath = path;
-                                        });
+                                        setDialog(() => coverPath = path);
                                       }
                                     },
                               icon: const Icon(Icons.photo_camera_outlined),
@@ -268,11 +294,11 @@ class _ListingsPane extends StatelessWidget {
                     ),
                   ),
                 ),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
+                  FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet')),
+                ],
               ),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
-                FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Kaydet')),
-              ],
             );
           },
         );
@@ -291,6 +317,7 @@ class _ListingsPane extends StatelessWidget {
         coverId: coverId,
         coverPath: coverPath,
         tags: tags.toList(),
+        address: address,
       );
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -634,6 +661,18 @@ class _OrdersPaneState extends State<_OrdersPane> {
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
+    if (store.cookListings.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + widget.bottomInset),
+          child: const Text(
+            'Henüz size ait bir yemek ilanı bulunmuyor. Paylaş sekmesinden yemek ekleyerek sipariş almaya başlayabilirsiniz.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: inkSoft, height: 1.45),
+          ),
+        ),
+      );
+    }
     final filters = <(String, String)>[
       ('preparing', 'Hazırlanıyor'),
       ('ready', 'Teslime hazır'),

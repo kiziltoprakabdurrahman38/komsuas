@@ -36,22 +36,40 @@ const cookQuickMessages = <String>[
   'Biraz gecikebilir, 10 dk içinde hazır',
 ];
 
-/// "18:00 - 20:30" → bitiş dakikası (bugün). Parse edilemezse null.
-int? pickupWindowEndMinutes(String window) {
+/// "18:00 - 20:30" veya "22:00 - 01:00" → (başlangıç, bitiş) dakika.
+({int start, int end})? parsePickupWindowMinutes(String window) {
   final match = RegExp(r'(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})').firstMatch(window.trim());
   if (match == null) return null;
-  final hour = int.tryParse(match.group(3)!);
-  final minute = int.tryParse(match.group(4)!);
-  if (hour == null || minute == null || hour > 23 || minute > 59) return null;
-  return hour * 60 + minute;
+  final h1 = int.tryParse(match.group(1)!);
+  final m1 = int.tryParse(match.group(2)!);
+  final h2 = int.tryParse(match.group(3)!);
+  final m2 = int.tryParse(match.group(4)!);
+  if (h1 == null || m1 == null || h2 == null || m2 == null) return null;
+  if (h1 > 23 || m1 > 59 || h2 > 23 || m2 > 59) return null;
+  return (start: h1 * 60 + m1, end: h2 * 60 + m2);
 }
 
+/// Gece yarısını aşan aralıklarda (bitiş < başlangıç) bitiş ertesi gün sayılır.
 bool pickupWindowExpired(String window, [DateTime? now]) {
-  final endMinutes = pickupWindowEndMinutes(window);
-  if (endMinutes == null) return false;
+  final parsed = parsePickupWindowMinutes(window);
+  if (parsed == null) return false;
   final n = now ?? DateTime.now();
-  return n.hour * 60 + n.minute > endMinutes;
+  final nowMin = n.hour * 60 + n.minute;
+  if (parsed.end < parsed.start) {
+    // Aktif: now >= start VEYA now <= end. Dolu: aradaki gündüz boşluğu.
+    return nowMin > parsed.end && nowMin < parsed.start;
+  }
+  return nowMin > parsed.end;
 }
+
+enum PriceFilter { all, under120, mid120to220, over220 }
+
+const priceFilterLabels = <PriceFilter, String>{
+  PriceFilter.all: 'Tümü',
+  PriceFilter.under120: '₺120 altı',
+  PriceFilter.mid120to220: '₺120 - ₺220',
+  PriceFilter.over220: '₺220+',
+};
 
 class Meal {
   Meal({
@@ -80,14 +98,14 @@ class Meal {
 
   final String id;
   String title;
-  final String chef;
+  String chef;
   double price;
   int portions;
-  final double lat;
-  final double lng;
-  final String city;
-  final String district;
-  final String neighborhood;
+  double lat;
+  double lng;
+  String city;
+  String district;
+  String neighborhood;
   String description;
   final String kind;
   final bool userAdded;
@@ -413,6 +431,7 @@ class WalletEntry {
     required this.label,
     required this.createdAt,
     this.orderId,
+    this.cashAtDoor = false,
   });
 
   final String id;
@@ -422,6 +441,8 @@ class WalletEntry {
   final String label;
   final String createdAt;
   final String? orderId;
+  /// Kapıda %70 tahsilat — cüzdan bakiyesine yansımaz.
+  final bool cashAtDoor;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -430,16 +451,19 @@ class WalletEntry {
         'label': label,
         'createdAt': createdAt,
         'orderId': orderId,
+        'cashAtDoor': cashAtDoor,
       };
 
   factory WalletEntry.fromJson(Map<String, dynamic> json) {
+    final kind = json['kind'] as String? ?? 'topup';
     return WalletEntry(
       id: json['id'] as String,
       amount: (json['amount'] as num).toDouble(),
-      kind: json['kind'] as String? ?? 'topup',
+      kind: kind,
       label: json['label'] as String? ?? '',
       createdAt: json['createdAt'] as String? ?? DateTime.now().toIso8601String(),
       orderId: json['orderId'] as String?,
+      cashAtDoor: json['cashAtDoor'] as bool? ?? kind == 'cash',
     );
   }
 }

@@ -38,6 +38,7 @@ class _ShareScreenState extends State<ShareScreen> {
     '16:00 - 18:00',
     '18:00 - 20:30',
     '19:00 - 21:00',
+    '22:00 - 01:00',
   ];
 
   @override

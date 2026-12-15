@@ -37,6 +37,7 @@ class _MarketViewState extends State<MarketView> {
   bool _favoritesOnly = false;
   bool _expandedNearby = false;
   bool _showSoldOut = false;
+  PriceFilter _priceFilter = PriceFilter.all;
   final Set<String> _dietTags = {};
 
   @override
@@ -76,6 +77,7 @@ class _MarketViewState extends State<MarketView> {
       favoritesOnly: _favoritesOnly,
       includeSoldOut: _showSoldOut,
       dietTags: _dietTags,
+      priceFilter: _priceFilter,
     );
     rows.sort((a, b) {
       switch (_sort) {
@@ -135,6 +137,7 @@ class _MarketViewState extends State<MarketView> {
           favoritesOnly: _favoritesOnly,
           includeSoldOut: _showSoldOut,
           dietTags: _dietTags,
+          priceFilter: _priceFilter,
         )
         .isEmpty;
     final meals = _visible();
@@ -258,6 +261,23 @@ class _MarketViewState extends State<MarketView> {
                         selected: _showSoldOut,
                         onSelected: (value) => setState(() => _showSoldOut = value),
                       ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final entry in priceFilterLabels.entries)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(entry.value),
+                            selected: _priceFilter == entry.key,
+                            onSelected: (_) => setState(() => _priceFilter = entry.key),
+                          ),
+                        ),
                     ],
                   ),
                 ),

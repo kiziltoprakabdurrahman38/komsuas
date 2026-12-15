@@ -24,6 +24,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   final _map = MapController();
   bool _satellite = false;
   String? _selectedId;
+  PriceFilter _priceFilter = PriceFilter.all;
 
   @override
   void initState() {
@@ -43,7 +44,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
   }
 
   List<Meal> _meals() {
-    return widget.store.mealsWithin(AppStore.nearbyFallbackKm);
+    return widget.store.mealsWithin(
+      AppStore.nearbyFallbackKm,
+      priceFilter: _priceFilter,
+    );
   }
 
   @override
@@ -83,6 +87,24 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   ),
                 ),
                 NotificationBellButton(store: store),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 44,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              children: [
+                for (final entry in priceFilterLabels.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(entry.value),
+                      selected: _priceFilter == entry.key,
+                      onSelected: (_) => setState(() => _priceFilter = entry.key),
+                    ),
+                  ),
               ],
             ),
           ),

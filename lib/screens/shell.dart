@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../layout.dart';
 import '../models.dart';
+import '../notification_service.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/market.dart';
@@ -37,6 +38,22 @@ class _AppShellState extends State<AppShell> {
 
   void _goKitchen() => setState(() => _index = 3);
 
+  void _applyDeepLinkPayload(String payload) {
+    if (payload.startsWith('cook:')) {
+      final id = payload.substring(5);
+      if (id.isEmpty) return;
+      widget.store.setFocusOrder(id);
+      setState(() => _index = 3);
+      return;
+    }
+    if (payload.startsWith('orders:')) {
+      final id = payload.substring(7);
+      if (id.isEmpty) return;
+      widget.store.setFocusOrder(id);
+      setState(() => _index = 4);
+    }
+  }
+
   void _openNotification(AppNotification note) {
     widget.store.markNotificationRead(note.id);
     widget.store.clearBanner(note.id);
@@ -55,6 +72,10 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     widget.store.notificationNavigator = _openNotification;
+    widget.store.notificationDeepLink = _applyDeepLinkPayload;
+    NotificationService.onSelect = (payload) {
+      if (payload != null) widget.store.handleNotificationPayload(payload);
+    };
     _pages = [
       MarketView(
         key: const ValueKey('home'),
@@ -69,7 +90,13 @@ class _AppShellState extends State<AppShell> {
       ProfileScreen(store: widget.store),
     ];
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.store.refreshGpsIfNeeded();
+      if (!mounted) return;
+      widget.store.refreshGpsIfNeeded();
+      final launch = NotificationService.launchPayload;
+      if (launch != null && launch.isNotEmpty) {
+        NotificationService.launchPayload = null;
+        widget.store.handleNotificationPayload(launch);
+      }
     });
   }
 

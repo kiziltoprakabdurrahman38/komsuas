@@ -1,7 +1,10 @@
-import 'package:flutter/material.dart';
+import 'dart:io';
 
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../cover_image.dart';
 import '../geo.dart';
-import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/address_picker.dart';
@@ -60,6 +63,56 @@ class ProfileScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _pickAvatar(BuildContext context) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Galeri'),
+                onTap: () => Navigator.pop(context, 'gallery'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Kamera'),
+                onTap: () => Navigator.pop(context, 'camera'),
+              ),
+              if (store.avatarPath.isNotEmpty)
+                ListTile(
+                  leading: const Icon(Icons.delete_outline, color: Color(0xFF991B1B)),
+                  title: const Text('Fotoğrafı kaldır'),
+                  onTap: () => Navigator.pop(context, 'clear'),
+                ),
+              ListTile(
+                leading: const Icon(Icons.close),
+                title: const Text('Vazgeç'),
+                onTap: () => Navigator.pop(context),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (choice == null || !context.mounted) return;
+    if (choice == 'clear') {
+      store.clearAvatar();
+      return;
+    }
+    final path = await pickAndPersistCover(
+      choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
+    );
+    if (!context.mounted) return;
+    if (path == null) {
+      await showCoverPickError(context);
+      return;
+    }
+    store.setAvatarPath(path);
+  }
+
   Future<void> _resetDemo(BuildContext context) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -90,10 +143,23 @@ class ProfileScreen extends StatelessWidget {
     return '${two(dt.day)}.${two(dt.month)}.${dt.year} ${two(dt.hour)}:${two(dt.minute)}';
   }
 
-  Color _ledgerColor(WalletEntry entry) {
-    if (entry.amount > 0) return brandDeep;
-    if (entry.amount < 0) return const Color(0xFF991B1B);
-    return inkSoft;
+  Widget _avatar() {
+    final path = store.avatarPath;
+    final hasFile = path.isNotEmpty && File(path).existsSync();
+    final letter = store.displayName.trim().isNotEmpty
+        ? store.displayName.trim().substring(0, 1).toUpperCase()
+        : '?';
+    return CircleAvatar(
+      radius: 28,
+      backgroundColor: brand.withValues(alpha: 0.12),
+      backgroundImage: hasFile ? FileImage(File(path)) : null,
+      child: hasFile
+          ? null
+          : Text(
+              letter,
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: brandDeep),
+            ),
+    );
   }
 
   @override
@@ -113,7 +179,49 @@ class ProfileScreen extends StatelessWidget {
                   NotificationBellButton(store: store),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+              Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Demo Rol Değiştir', style: TextStyle(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text(
+                        store.isDemoChefRole
+                            ? 'Şu an aşçı rolündesin: ${AppStore.demoChefName}'
+                            : 'Şu an müşteri rolündesin: ${AppStore.demoCustomerName}',
+                        style: const TextStyle(color: inkSoft, fontSize: 12),
+                      ),
+                      const SizedBox(height: 10),
+                      FilledButton.tonalIcon(
+                        onPressed: () {
+                          store.switchDemoRole();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                store.isDemoChefRole
+                                    ? 'Aşçı rolüne geçildi · Mutfak ve ilanlar güncellendi'
+                                    : 'Müşteri rolüne geçildi · Siparişlerim güncellendi',
+                              ),
+                            ),
+                          );
+                        },
+                        icon: Icon(store.isDemoChefRole ? Icons.person_outline : Icons.soup_kitchen_outlined),
+                        label: Text(
+                          store.isDemoChefRole
+                              ? 'Müşteriye geç (${AppStore.demoCustomerName})'
+                              : 'Aşçıya geç (${AppStore.demoChefName})',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               Material(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(20),
@@ -124,14 +232,25 @@ class ProfileScreen extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          CircleAvatar(
-                            radius: 28,
-                            backgroundColor: brand.withValues(alpha: 0.12),
-                            child: Text(
-                              store.displayName.trim().isNotEmpty
-                                  ? store.displayName.trim().substring(0, 1).toUpperCase()
-                                  : '?',
-                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: brandDeep),
+                          InkWell(
+                            onTap: () => _pickAvatar(context),
+                            borderRadius: BorderRadius.circular(40),
+                            child: Stack(
+                              children: [
+                                _avatar(),
+                                Positioned(
+                                  right: 0,
+                                  bottom: 0,
+                                  child: Container(
+                                    padding: const EdgeInsets.all(3),
+                                    decoration: const BoxDecoration(
+                                      color: brand,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(Icons.camera_alt, size: 12, color: Colors.white),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -140,7 +259,10 @@ class ProfileScreen extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(store.displayName, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                                const Text('Yemek paylaşırken bu ad görünür', style: TextStyle(color: inkSoft, fontSize: 12)),
+                                const Text(
+                                  'Yemek paylaşırken bu ad görünür · avatara dokun',
+                                  style: TextStyle(color: inkSoft, fontSize: 12),
+                                ),
                               ],
                             ),
                           ),
@@ -225,11 +347,41 @@ class ProfileScreen extends StatelessWidget {
                         const Text('Henüz hareket yok.', style: TextStyle(color: inkSoft))
                       else
                         ...ledger.take(20).map((entry) {
+                          if (entry.cashAtDoor) {
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Kapıda Tahsil Edildi (Cüzdan Dışı): ${entry.amount.toStringAsFixed(2)} ₺',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF6D28D9),
+                                          ),
+                                        ),
+                                        Text(entry.label, style: const TextStyle(color: inkSoft, fontSize: 11)),
+                                        Text(_when(entry.createdAt), style: const TextStyle(color: inkSoft, fontSize: 11)),
+                                      ],
+                                    ),
+                                  ),
+                                  const Icon(Icons.payments_outlined, color: Color(0xFF6D28D9), size: 18),
+                                ],
+                              ),
+                            );
+                          }
                           final sign = entry.amount > 0
                               ? '+${entry.amount.toStringAsFixed(0)}'
+                              : entry.amount.toStringAsFixed(0);
+                          final color = entry.amount > 0
+                              ? brandDeep
                               : entry.amount < 0
-                                  ? entry.amount.toStringAsFixed(0)
-                                  : '0';
+                                  ? const Color(0xFF991B1B)
+                                  : inkSoft;
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 8),
                             child: Row(
@@ -246,7 +398,7 @@ class ProfileScreen extends StatelessWidget {
                                 ),
                                 Text(
                                   '$sign ₺',
-                                  style: TextStyle(fontWeight: FontWeight.w800, color: _ledgerColor(entry)),
+                                  style: TextStyle(fontWeight: FontWeight.w800, color: color),
                                 ),
                               ],
                             ),

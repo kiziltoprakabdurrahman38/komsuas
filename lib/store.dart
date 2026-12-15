@@ -44,21 +44,27 @@ class AppStore extends ChangeNotifier {
     required this.favoriteIds,
     required this.notifications,
     required this.walletLedger,
+    required this.ownedMealIds,
+    this.avatarPath = '',
   });
 
-  static const _key = 'komsuas_local_v7';
+  static const _key = 'komsuas_local_v8';
   static const depositRate = 0.30;
   static const radiusKm = 20.0;
   static const nearbyFallbackKm = 40.0;
   static const maxPortionsPerOrder = 12;
+  static const demoCustomerName = 'Abdurrahman Kızıltoprak';
+  static const demoChefName = 'Sema Yıldırım';
 
   final List<Meal> meals;
   final List<LocalOrder> orders;
   final List<AppNotification> notifications;
   final List<WalletEntry> walletLedger;
   final Set<String> favoriteIds;
+  final Set<String> ownedMealIds;
   double wallet;
   String displayName;
+  String avatarPath;
   UserAddress browseAddress;
   UserAddress? orderAddress;
   bool useGpsBrowse;
@@ -66,13 +72,16 @@ class AppStore extends ChangeNotifier {
   String? latestBannerId;
   String? focusOrderId;
   void Function(AppNotification note)? notificationNavigator;
+  void Function(String payload)? notificationDeepLink;
 
   double get centerLat => browseAddress.lat;
   double get centerLng => browseAddress.lng;
 
   int get unreadNotificationCount => notifications.where((item) => !item.read).length;
 
-  List<Meal> get cookListings => meals.where((meal) => meal.userAdded).toList();
+  bool get isDemoChefRole => displayName.trim() == demoChefName;
+
+  List<Meal> get cookListings => meals.where(isOwnListing).toList();
 
   List<Meal> get favoriteMeals => meals.where((meal) => favoriteIds.contains(meal.id)).toList();
 
@@ -88,7 +97,7 @@ class AppStore extends ChangeNotifier {
   }
 
   bool isOwnListing(Meal meal) {
-    if (meal.userAdded) return true;
+    if (ownedMealIds.contains(meal.id)) return true;
     return meal.chef.trim().toLowerCase() == displayName.trim().toLowerCase();
   }
 
@@ -120,9 +129,11 @@ class AppStore extends ChangeNotifier {
 
   List<LocalOrder> cookOrders({String status = 'all'}) {
     final ids = cookListings.map((meal) => meal.id).toSet();
+    // Kendi ilanı yoksa müşteri siparişlerini mutfağa dökme.
+    if (ids.isEmpty) return const [];
     final rows = orders.where((order) {
-      if (ids.isEmpty) return true;
-      return ids.contains(order.mealId) || order.chef == displayName;
+      return ids.contains(order.mealId) ||
+          order.chef.trim().toLowerCase() == displayName.trim().toLowerCase();
     }).toList();
     if (status == 'all') return rows;
     return rows.where((order) => order.status == status).toList();
@@ -131,6 +142,7 @@ class AppStore extends ChangeNotifier {
   static Future<AppStore> open() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key) ??
+        prefs.getString('komsuas_local_v7') ??
         prefs.getString('komsuas_local_v6') ??
         prefs.getString('komsuas_local_v5') ??
         prefs.getString('komsuas_local_v4') ??
@@ -142,11 +154,12 @@ class AppStore extends ChangeNotifier {
         meals: seedMeals(),
         orders: [],
         wallet: 500,
-        displayName: 'Abdurrahman Kızıltoprak',
+        displayName: demoCustomerName,
         browseAddress: defaultBrowse,
         orderAddress: null,
         useGpsBrowse: true,
         favoriteIds: {},
+        ownedMealIds: {},
         notifications: [],
         walletLedger: [
           WalletEntry(
@@ -174,15 +187,24 @@ class AppStore extends ChangeNotifier {
                 ),
             ]
           : ledgerRaw.map((item) => WalletEntry.fromJson(item as Map<String, dynamic>)).toList();
+      final meals = (json['meals'] as List<dynamic>)
+          .map((item) => Meal.fromJson(item as Map<String, dynamic>))
+          .toList();
+      final owned = <String>{
+        for (final id in (json['ownedMealIds'] as List<dynamic>? ?? const [])) id as String,
+      };
+      if (owned.isEmpty) {
+        for (final meal in meals) {
+          if (meal.userAdded) owned.add(meal.id);
+        }
+      }
       store = AppStore(
-        meals: (json['meals'] as List<dynamic>)
-            .map((item) => Meal.fromJson(item as Map<String, dynamic>))
-            .toList(),
+        meals: meals,
         orders: (json['orders'] as List<dynamic>)
             .map((item) => LocalOrder.fromJson(item as Map<String, dynamic>))
             .toList(),
         wallet: wallet,
-        displayName: json['displayName'] as String? ?? 'Abdurrahman Kızıltoprak',
+        displayName: json['displayName'] as String? ?? demoCustomerName,
         browseAddress: json['browseAddress'] != null
             ? UserAddress.fromJson(json['browseAddress'] as Map<String, dynamic>)
             : defaultBrowse,
@@ -193,6 +215,8 @@ class AppStore extends ChangeNotifier {
         favoriteIds: {
           for (final id in (json['favoriteIds'] as List<dynamic>? ?? const [])) id as String,
         },
+        ownedMealIds: owned,
+        avatarPath: json['avatarPath'] as String? ?? '',
         notifications: (json['notifications'] as List<dynamic>? ?? const [])
             .map((item) => AppNotification.fromJson(item as Map<String, dynamic>))
             .toList(),
@@ -212,10 +236,12 @@ class AppStore extends ChangeNotifier {
         'orders': orders.map((order) => order.toJson()).toList(),
         'wallet': wallet,
         'displayName': displayName,
+        'avatarPath': avatarPath,
         'browseAddress': browseAddress.toJson(),
         'orderAddress': orderAddress?.toJson(),
         'useGpsBrowse': useGpsBrowse,
         'favoriteIds': favoriteIds.toList(),
+        'ownedMealIds': ownedMealIds.toList(),
         'notifications': notifications.map((item) => item.toJson()).toList(),
         'walletLedger': walletLedger.map((item) => item.toJson()).toList(),
       }),
@@ -227,6 +253,7 @@ class AppStore extends ChangeNotifier {
     required String kind,
     required String label,
     String? orderId,
+    bool cashAtDoor = false,
   }) {
     walletLedger.insert(
       0,
@@ -237,6 +264,7 @@ class AppStore extends ChangeNotifier {
         label: label,
         createdAt: DateTime.now().toIso8601String(),
         orderId: orderId,
+        cashAtDoor: cashAtDoor,
       ),
     );
     if (walletLedger.length > 80) {
@@ -273,7 +301,16 @@ class AppStore extends ChangeNotifier {
       notifications.removeRange(40, notifications.length);
     }
     latestBannerId = note.id;
-    await NotificationService.show(title: title, body: body);
+    String? payload;
+    if (orderId != null) {
+      payload = kind == 'order_new' ? 'cook:$orderId' : 'orders:$orderId';
+    }
+    await NotificationService.show(title: title, body: body, payload: payload);
+  }
+
+  void handleNotificationPayload(String? payload) {
+    if (payload == null || payload.isEmpty) return;
+    notificationDeepLink?.call(payload);
   }
 
   void clearBanner(String id) {
@@ -385,6 +422,24 @@ class AppStore extends ChangeNotifier {
     persist();
   }
 
+  void switchDemoRole() {
+    displayName = isDemoChefRole ? demoCustomerName : demoChefName;
+    notifyListeners();
+    persist();
+  }
+
+  void setAvatarPath(String path) {
+    avatarPath = path.trim();
+    notifyListeners();
+    persist();
+  }
+
+  void clearAvatar() {
+    avatarPath = '';
+    notifyListeners();
+    persist();
+  }
+
   Future<void> resetDemoData() async {
     meals
       ..clear()
@@ -392,6 +447,7 @@ class AppStore extends ChangeNotifier {
     orders.clear();
     notifications.clear();
     favoriteIds.clear();
+    ownedMealIds.clear();
     walletLedger
       ..clear()
       ..add(
@@ -404,7 +460,8 @@ class AppStore extends ChangeNotifier {
         ),
       );
     wallet = 500;
-    displayName = 'Abdurrahman Kızıltoprak';
+    displayName = demoCustomerName;
+    avatarPath = '';
     browseAddress = defaultBrowse;
     orderAddress = null;
     useGpsBrowse = true;
@@ -426,7 +483,7 @@ class AppStore extends ChangeNotifier {
 
   bool isFavorite(String mealId) => favoriteIds.contains(mealId);
 
-  int get activeListingCount => meals.where((meal) => meal.userAdded && meal.isLive).length;
+  int get activeListingCount => meals.where((meal) => isOwnListing(meal) && meal.isLive).length;
 
   int get openOrderCount =>
       orders.where((order) => !order.delivered && !order.cancelled).length;
@@ -466,8 +523,10 @@ class AppStore extends ChangeNotifier {
     final avg = count == 0 ? null : sum / count;
     final badges = <String>[];
     if (avg != null && avg >= 4.5 && count >= 2) badges.add('Yüksek Puanlı Mutfak');
-    if (completed >= 3) badges.add('Hızlı Teslimat');
-    if (chefMeals.any((meal) => meal.userAdded)) badges.add('Komşu Mutfağı');
+    if (completed >= 3) badges.add('3+ Başarılı Teslimat');
+    if (chefMeals.any((meal) => meal.userAdded || ownedMealIds.contains(meal.id))) {
+      badges.add('Komşu Mutfağı');
+    }
     return ChefProfile(
       name: chefName,
       meals: chefMeals.where((meal) => meal.isLive).toList(),
@@ -486,6 +545,7 @@ class AppStore extends ChangeNotifier {
     bool favoritesOnly = false,
     bool includeSoldOut = false,
     Set<String> dietTags = const {},
+    PriceFilter priceFilter = PriceFilter.all,
   }) {
     final q = query.trim().toLowerCase();
     final rows = meals.where((meal) {
@@ -493,6 +553,16 @@ class AppStore extends ChangeNotifier {
       if (!includeSoldOut && meal.portions <= 0) return false;
       if (favoritesOnly && !favoriteIds.contains(meal.id)) return false;
       if (kind != 'all' && meal.kind != kind) return false;
+      switch (priceFilter) {
+        case PriceFilter.under120:
+          if (meal.price >= 120) return false;
+        case PriceFilter.mid120to220:
+          if (meal.price < 120 || meal.price > 220) return false;
+        case PriceFilter.over220:
+          if (meal.price <= 220) return false;
+        case PriceFilter.all:
+          break;
+      }
       if (kmBetween(centerLat, centerLng, meal.lat, meal.lng) > km) return false;
       if (dietTags.isNotEmpty) {
         for (final tag in dietTags) {
@@ -541,10 +611,11 @@ class AppStore extends ChangeNotifier {
       return 'İl ve ilçe seçmelisin.';
     }
     if (pickupWindow.trim().isEmpty) return 'Gel-al saat aralığı gerekli.';
+    final id = 'u${DateTime.now().millisecondsSinceEpoch}';
     meals.insert(
       0,
       Meal(
-        id: 'u${DateTime.now().millisecondsSinceEpoch}',
+        id: id,
         title: clean,
         chef: displayName,
         price: price,
@@ -564,13 +635,14 @@ class AppStore extends ChangeNotifier {
         tags: [...tags],
       ),
     );
+    ownedMealIds.add(id);
     notifyListeners();
     persist();
     return null;
   }
 
   String? updateListingPortions(Meal meal, int portions) {
-    if (!meal.userAdded) return 'Yalnızca kendi ilanlarını düzenleyebilirsin.';
+    if (!isOwnListing(meal)) return 'Yalnızca kendi ilanlarını düzenleyebilirsin.';
     if (portions < 0) return 'Porsiyon negatif olamaz.';
     meal.portions = portions;
     if (portions > 0) meal.paused = false;
@@ -580,7 +652,7 @@ class AppStore extends ChangeNotifier {
   }
 
   String? setListingPaused(Meal meal, bool paused) {
-    if (!meal.userAdded) return 'Yalnızca kendi ilanlarını düzenleyebilirsin.';
+    if (!isOwnListing(meal)) return 'Yalnızca kendi ilanlarını düzenleyebilirsin.';
     meal.paused = paused;
     notifyListeners();
     persist();
@@ -598,8 +670,9 @@ class AppStore extends ChangeNotifier {
     required String coverId,
     String? coverPath,
     List<String>? tags,
+    UserAddress? address,
   }) {
-    if (!meal.userAdded) return 'Yalnızca kendi ilanlarını düzenleyebilirsin.';
+    if (!isOwnListing(meal)) return 'Yalnızca kendi ilanlarını düzenleyebilirsin.';
     final clean = title.trim();
     if (clean.length < 3) return 'Yemek adı en az 3 karakter olmalı.';
     if (price <= 0) return 'Fiyat sıfırdan büyük olmalı.';
@@ -614,14 +687,22 @@ class AppStore extends ChangeNotifier {
     meal.coverId = coverId;
     if (coverPath != null) meal.coverPath = coverPath;
     if (tags != null) meal.tags = [...tags];
+    if (address != null) {
+      meal.lat = address.lat;
+      meal.lng = address.lng;
+      meal.city = address.city;
+      meal.district = address.district;
+      meal.neighborhood = address.neighborhood;
+    }
     if (portions > 0) meal.paused = false;
+    ownedMealIds.add(meal.id);
     notifyListeners();
     persist();
     return null;
   }
 
   String? deleteListing(Meal meal) {
-    if (!meal.userAdded) return 'Yalnızca kendi ilanlarını silebilirsin.';
+    if (!isOwnListing(meal)) return 'Yalnızca kendi ilanlarını silebilirsin.';
     final active = orders.any(
       (order) => order.mealId == meal.id && !order.cancelled && !order.delivered,
     );
@@ -630,6 +711,7 @@ class AppStore extends ChangeNotifier {
     }
     meals.removeWhere((item) => item.id == meal.id);
     favoriteIds.remove(meal.id);
+    ownedMealIds.remove(meal.id);
     notifyListeners();
     persist();
     return null;
@@ -642,7 +724,7 @@ class AppStore extends ChangeNotifier {
     List<String>? tags,
     String? allergens,
   }) {
-    if (!meal.userAdded) return 'Yalnızca kendi ilanlarını düzenleyebilirsin.';
+    if (!isOwnListing(meal)) return 'Yalnızca kendi ilanlarını düzenleyebilirsin.';
     if (portions <= 0) return 'Porsiyon sıfırdan büyük olmalı.';
     meal.portions = portions;
     meal.paused = false;
@@ -651,6 +733,7 @@ class AppStore extends ChangeNotifier {
     }
     if (tags != null) meal.tags = [...tags];
     if (allergens != null) meal.allergens = allergens.trim();
+    ownedMealIds.add(meal.id);
     notifyListeners();
     persist();
     return null;
@@ -823,11 +906,11 @@ class AppStore extends ChangeNotifier {
     if (entered.trim() != order.code) return false;
     order.status = 'delivered';
     _addLedger(
-      amount: 0,
+      amount: order.cashDue,
       kind: 'cash',
-      label:
-          'Kapıda tahsil · ${order.cashDue.toStringAsFixed(0)} ₺ (%70) · ${order.mealTitle}',
+      label: 'Kapıda Tahsil Edildi (Cüzdan Dışı): ${order.cashDue.toStringAsFixed(2)} ₺ · ${order.mealTitle}',
       orderId: order.id,
+      cashAtDoor: true,
     );
     await _pushNotice(
       title: 'Teslim tamam',
