@@ -50,7 +50,7 @@ class MealCoverVisual extends StatelessWidget {
   Widget build(BuildContext context) {
     final cover = coverById(meal.coverId);
     final radius = BorderRadius.circular(borderRadius);
-    Widget content = child ??
+    final content = child ??
         Align(
           alignment: Alignment.bottomLeft,
           child: Padding(
@@ -62,46 +62,91 @@ class MealCoverVisual extends StatelessWidget {
           ),
         );
 
-    if (meal.hasCustomCover) {
-      final file = File(meal.coverPath);
-      if (file.existsSync()) {
-        return ClipRRect(
-          borderRadius: radius,
-          child: SizedBox(
-            height: height,
-            width: double.infinity,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.file(
-                  file,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => _gradient(cover, content),
-                ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Colors.transparent, Colors.black.withValues(alpha: 0.45)],
-                    ),
-                  ),
-                ),
-                content,
-              ],
-            ),
-          ),
-        );
-      }
-    }
-
+    final image = _resolveImage(cover, content);
     return ClipRRect(
       borderRadius: radius,
       child: SizedBox(
         height: height,
         width: double.infinity,
-        child: _gradient(cover, content),
+        child: image,
       ),
+    );
+  }
+
+  Widget _resolveImage(MealCover cover, Widget content) {
+    if (meal.hasCustomCover) {
+      final file = File(meal.coverPath);
+      if (file.existsSync()) {
+        return _framed(
+          Image.file(
+            file,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.high,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => _assetOrNetworkOrGradient(cover, content),
+          ),
+          content,
+        );
+      }
+    }
+    return _assetOrNetworkOrGradient(cover, content);
+  }
+
+  Widget _assetOrNetworkOrGradient(MealCover cover, Widget content) {
+    if (meal.hasAssetCover) {
+      return _framed(
+        Image.asset(
+          meal.coverAsset,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.high,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) {
+            if (meal.hasNetworkCover) {
+              return Image.network(
+                meal.coverImageUrl,
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.high,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => _gradient(cover, content),
+              );
+            }
+            return _gradient(cover, content);
+          },
+        ),
+        content,
+      );
+    }
+    if (meal.hasNetworkCover) {
+      return _framed(
+        Image.network(
+          meal.coverImageUrl,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.high,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => _gradient(cover, content),
+        ),
+        content,
+      );
+    }
+    return _gradient(cover, content);
+  }
+
+  Widget _framed(Widget image, Widget content) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        image,
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Colors.transparent, Colors.black.withValues(alpha: 0.45)],
+            ),
+          ),
+        ),
+        content,
+      ],
     );
   }
 
@@ -143,6 +188,8 @@ class CoverPreviewBox extends StatelessWidget {
             height: height,
             width: double.infinity,
             fit: BoxFit.cover,
+            filterQuality: FilterQuality.high,
+            gaplessPlayback: true,
             errorBuilder: (_, _, _) => _fallback(cover),
           ),
         );

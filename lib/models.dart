@@ -90,6 +90,8 @@ class Meal {
     this.allergens = '',
     this.coverId = 'ev',
     this.coverPath = '',
+    this.coverAsset = '',
+    this.coverImageUrl = '',
     this.ratingSum = 0,
     this.ratingCount = 0,
     List<String>? tags,
@@ -113,12 +115,18 @@ class Meal {
   String allergens;
   String coverId;
   String coverPath;
+  /// Bundled asset path e.g. assets/meals/meal_01.jpg
+  String coverAsset;
+  /// Optional network fallback for the cover.
+  String coverImageUrl;
   double ratingSum;
   int ratingCount;
   List<String> tags;
   bool paused;
 
   bool get hasCustomCover => coverPath.trim().isNotEmpty;
+  bool get hasAssetCover => coverAsset.trim().isNotEmpty;
+  bool get hasNetworkCover => coverImageUrl.trim().isNotEmpty;
   bool get isLive => !paused && portions > 0;
   bool get pickupExpired => pickupWindowExpired(pickupWindow);
   bool get isOrderable => isLive && !pickupExpired;
@@ -152,6 +160,8 @@ class Meal {
         'allergens': allergens,
         'coverId': coverId,
         'coverPath': coverPath,
+        'coverAsset': coverAsset,
+        'coverImageUrl': coverImageUrl,
         'ratingSum': ratingSum,
         'ratingCount': ratingCount,
         'tags': tags,
@@ -177,6 +187,8 @@ class Meal {
       allergens: json['allergens'] as String? ?? '',
       coverId: json['coverId'] as String? ?? 'ev',
       coverPath: json['coverPath'] as String? ?? '',
+      coverAsset: json['coverAsset'] as String? ?? '',
+      coverImageUrl: json['coverImageUrl'] as String? ?? '',
       ratingSum: (json['ratingSum'] as num?)?.toDouble() ?? 0,
       ratingCount: (json['ratingCount'] as num?)?.toInt() ?? 0,
       tags: [

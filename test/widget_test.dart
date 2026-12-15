@@ -11,15 +11,20 @@ void main() {
 
   test('seed has titled-free meals and richer categories', () {
     final meals = seedMeals();
-    expect(meals.length, greaterThanOrEqualTo(20));
+    expect(meals.length, greaterThanOrEqualTo(28));
     expect(mealCategories.length, greaterThan(5));
     expect(AppStore.radiusKm, 20);
     for (final meal in meals) {
       expect(meal.chef.contains('Usta'), isFalse);
       expect(meal.chef.contains('Hanım'), isFalse);
       expect(meal.chef.contains('Teyze'), isFalse);
+      expect(meal.chef.contains('Anne'), isFalse);
+      expect(meal.chef.contains('Şef'), isFalse);
       expect(meal.neighborhood.isNotEmpty, isTrue);
+      expect(meal.hasAssetCover, isTrue);
+      expect(meal.coverAsset.startsWith('assets/meals/'), isTrue);
     }
+    expect(meals.where((m) => m.city == 'Kayseri').length, greaterThanOrEqualTo(10));
   });
 
   test('screen modes follow width and orientation', () {
@@ -30,7 +35,7 @@ void main() {
   });
 
   test('kayseri meals sit near melikgazi default', () {
-    final manti = seedMeals().firstWhere((meal) => meal.chef == 'Sema Yıldırım');
+    final manti = seedMeals().firstWhere((meal) => meal.chef == 'Selin Yıldız');
     expect(kmBetween(defaultBrowse.lat, defaultBrowse.lng, manti.lat, manti.lng), lessThan(5));
   });
 }

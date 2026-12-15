@@ -48,13 +48,13 @@ class AppStore extends ChangeNotifier {
     this.avatarPath = '',
   });
 
-  static const _key = 'komsuas_local_v8';
+  static const _key = 'komsuas_local_v9';
   static const depositRate = 0.30;
   static const radiusKm = 20.0;
   static const nearbyFallbackKm = 40.0;
   static const maxPortionsPerOrder = 12;
   static const demoCustomerName = 'Abdurrahman Kızıltoprak';
-  static const demoChefName = 'Sema Yıldırım';
+  static const demoChefName = 'Selin Yıldız';
 
   final List<Meal> meals;
   final List<LocalOrder> orders;
@@ -141,6 +141,8 @@ class AppStore extends ChangeNotifier {
 
   static Future<AppStore> open() async {
     final prefs = await SharedPreferences.getInstance();
+    // v9: yeni seed (28+ gerçek yemek). Eski v8 önbelleği bilinçli olarak
+    // okunmaz; aksi halde eski ilan listesi yeni vitrini gizler.
     final raw = prefs.getString(_key) ??
         prefs.getString('komsuas_local_v7') ??
         prefs.getString('komsuas_local_v6') ??

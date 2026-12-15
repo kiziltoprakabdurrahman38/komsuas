@@ -29,7 +29,7 @@ class ProfileScreen extends StatelessWidget {
             controller: field,
             autofocus: true,
             textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(hintText: 'Örn: Sema Yıldırım'),
+            decoration: const InputDecoration(hintText: 'Örn: Selin Yıldız'),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
