@@ -48,7 +48,7 @@ class AppStore extends ChangeNotifier {
     this.avatarPath = '',
   });
 
-  static const _key = 'komsuas_local_v10';
+  static const _key = 'komsuas_local_v12';
   static const depositRate = 0.30;
   static const radiusKm = 20.0;
   static const nearbyFallbackKm = 40.0;
@@ -141,8 +141,8 @@ class AppStore extends ChangeNotifier {
 
   static Future<AppStore> open() async {
     final prefs = await SharedPreferences.getInstance();
-    // v10: doğrulanmış asset fotoğraflar + dinamik aktif gel-al pencereleri.
-    // Eski v8/v9 önbelleği bilinçli olarak okunmaz (eski saatler/görseller).
+    // v12: kategori başı 30 eşleşmeli 800x600 görsel + dinamik gel-al.
+    // Eski sürüm önbelleği bilinçli olarak okunmaz.
     final raw = prefs.getString(_key);
     late final AppStore store;
     if (raw == null) {

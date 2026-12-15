@@ -11,9 +11,10 @@ void main() {
 
   test('seed has titled-free meals and richer categories', () {
     final meals = seedMeals();
-    expect(meals.length, greaterThanOrEqualTo(28));
+    expect(meals.length, 300);
     expect(mealCategories.length, greaterThan(5));
     expect(AppStore.radiusKm, 20);
+    final byKind = <String, int>{};
     for (final meal in meals) {
       expect(meal.chef.contains('Usta'), isFalse);
       expect(meal.chef.contains('Hanım'), isFalse);
@@ -25,8 +26,12 @@ void main() {
       expect(meal.coverAsset.startsWith('assets/meals/'), isTrue);
       expect(meal.pickupExpired, isFalse);
       expect(meal.isOrderable, isTrue);
+      byKind[meal.kind] = (byKind[meal.kind] ?? 0) + 1;
     }
-    expect(meals.where((m) => m.city == 'Kayseri').length, greaterThanOrEqualTo(10));
+    for (final kind in ['ana', 'corba', 'salata', 'borek', 'manti', 'simit', 'tatli', 'kahvalti', 'icecek', 'diger']) {
+      expect(byKind[kind], 30);
+    }
+    expect(meals.where((m) => m.city == 'Kayseri').length, greaterThanOrEqualTo(150));
   });
 
   test('screen modes follow width and orientation', () {
